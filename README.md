@@ -54,7 +54,11 @@ npm run dev
 npm run build
 ```
 
-ビルド後、`dist/index.html` をブラウザで直接開けます（`file://`）。配布物の検証:
+ビルド後、`dist/index.html` をブラウザで直接開けます（`file://`）。
+
+公開しているサイトではツールバーの「ローカル版をダウンロード」から、1 つの HTML ファイル（ビルドで書き出す `dist/ttl-macro-editor.html`）を保存できます。保存したファイルは、ほかのファイルが無くても、ブラウザで開くだけで使えます。
+
+配布物の検証:
 
 ```bash
 npm run verify-dist-offline

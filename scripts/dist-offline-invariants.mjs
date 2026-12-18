@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+/** ダウンロード用のローカル版のファイル名（src/app/localHtml.ts の LOCAL_HTML_FILE_NAME と同じにする） */
+export const LOCAL_HTML_FILE_NAME = 'ttl-macro-editor.html'
+
 /**
  * dist/ が file:// 直開き（HTTP サーバー不要）向けか検証する。
  * @returns {string[]} エラーメッセージの配列（空なら OK）
@@ -37,8 +40,41 @@ export function validateDistOfflineInvariants(distDir) {
   const jsPath = join(distDir, 'assets/app.js')
   if (!existsSync(jsPath)) {
     errors.push('dist/assets/app.js が存在しません')
+  } else {
+    errors.push(...validateLocalHtml(distDir, readFileSync(jsPath, 'utf8')))
   }
 
+  return errors
+}
+
+/** ローカル版（ダウンロード用の 1 ファイルの HTML）が、ほかのファイルを読まずに動く形か */
+function validateLocalHtml(distDir, appJs) {
+  const label = `dist/${LOCAL_HTML_FILE_NAME}`
+  const localPath = join(distDir, LOCAL_HTML_FILE_NAME)
+  if (!existsSync(localPath)) {
+    return [`${label}（ローカル版）が存在しません`]
+  }
+  const html = readFileSync(localPath, 'utf8')
+  const errors = []
+
+  const embeddedScript = `<script>${appJs}</script>`
+  // 埋め込んだ JS の中の文字列を読み込みの指定と見誤らないよう、JS を除いた HTML で探す
+  const fileRefs = html
+    .split(embeddedScript)
+    .join('')
+    .match(/<(?:script|link|img)\b[^>]*\s(?:src|href)="(?!data:)[^"]*"/gi)
+  if (fileRefs) {
+    errors.push(`${label} がほかのファイルを読み込んでいます: ${fileRefs.join(' / ')}`)
+  }
+  if (!/<style>[\s\S]+<\/style>/i.test(html)) {
+    errors.push(`${label} に CSS が埋め込まれていません`)
+  }
+  const scriptIndex = html.indexOf(embeddedScript)
+  if (scriptIndex < 0) {
+    errors.push(`${label} に、dist/assets/app.js と同じ JS がそのまま埋め込まれていません`)
+  } else if (scriptIndex < html.indexOf('id="app"')) {
+    errors.push(`${label} の JS は #app 要素の後ろに置いてください`)
+  }
   return errors
 }
 

@@ -1,6 +1,7 @@
 import type { EditorInstance } from '../editor/createEditor'
 import type { TextEncoding, NewlineType } from '../text/types'
 import { ENCODING_LABELS, NEWLINE_LABELS } from '../text/types'
+import { canOfferLocalDownload, LOCAL_HTML_FILE_NAME } from '../app/localHtml'
 
 export interface ToolbarActions {
   onNew: () => void
@@ -21,6 +22,10 @@ export interface ToolbarActions {
 let suppressSelectChange = false
 
 export function createToolbar(container: HTMLElement, editor: EditorInstance, actions: ToolbarActions): void {
+  const localDownloadLink = canOfferLocalDownload(window.location.protocol, import.meta.env.DEV)
+    ? `<a id="link-local-download" class="toolbar-link" href="./${LOCAL_HTML_FILE_NAME}" download="${LOCAL_HTML_FILE_NAME}"
+         title="このエディタを 1 つの HTML ファイルとして保存します。保存したファイルをブラウザで開くと、インターネットにつながっていなくても使えます">ローカル版をダウンロード</a>`
+    : ''
   container.innerHTML = `
     <div class="toolbar-left">
       <span class="app-title">TTL Macro Editor</span>
@@ -52,6 +57,7 @@ export function createToolbar(container: HTMLElement, editor: EditorInstance, ac
         </select>
       </label>
       <div class="toolbar-divider"></div>
+      ${localDownloadLink}
       <button id="btn-options" title="オプション">オプション</button>
       <button id="btn-theme" title="テーマ切替">🌙</button>
     </div>
