@@ -29,6 +29,7 @@ import { createFileExternalWatcher, bytesFingerprint } from './ui/fileExternalWa
 import { createAnalysisCoordinator } from './app/analysisCoordinator'
 import { createDryRunController } from './app/dryRunController'
 import { createWorkspaceFileService, readFileAsBytes } from './app/workspaceFileService'
+import { setupMobileNotice } from './ui/mobileNotice'
 
 const appSettings = loadAppSettings()
 let isDark = appSettings.isDark
@@ -38,6 +39,8 @@ let checkFlushrecvBeforeSend = appSettings.checkFlushrecvBeforeSend
 let checkConsecutiveSend = appSettings.checkConsecutiveSend
 let unresolvedValueDisplay = appSettings.unresolvedValueDisplay
 setUnresolvedValueDisplay(unresolvedValueDisplay)
+
+setupMobileNotice(document, sessionStorageOrNull())
 
 const app = document.querySelector<HTMLDivElement>('#app')!
 app.innerHTML = `
@@ -583,3 +586,12 @@ window.addEventListener('beforeunload', (e) => {
     e.returnValue = ''
   }
 })
+
+/** ブラウザの設定によっては、sessionStorage を読むだけで例外になる */
+function sessionStorageOrNull(): Storage | null {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}

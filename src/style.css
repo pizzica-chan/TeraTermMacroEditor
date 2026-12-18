@@ -1808,6 +1808,56 @@ body {
   }
 }
 
+/* スマートフォンのような狭い画面の案内（src/ui/mobileNotice.ts） */
+.mobile-notice {
+  display: none;
+}
+
+@media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
+  html:not(.mobile-notice-dismissed) .mobile-notice {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--bg-primary);
+    overflow-y: auto;
+  }
+}
+
+.mobile-notice-box {
+  max-width: 420px;
+  padding: 24px;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  line-height: 1.7;
+}
+
+.mobile-notice-title {
+  margin-bottom: 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.mobile-notice-text {
+  margin-bottom: 20px;
+  font-size: 15px;
+}
+
+.mobile-notice-continue {
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
 /* Go to line dialog */
 .goto-line-overlay {
   position: fixed;
