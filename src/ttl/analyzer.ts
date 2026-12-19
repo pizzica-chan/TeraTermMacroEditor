@@ -1346,6 +1346,12 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
       if ((cmd === 'strdim' || cmd === 'intdim') && i === 1) continue
       if ((cmd === 'goto' || cmd === 'call') && i === 1) continue
       if (isGotoCallLabelRef(tokens, i)) continue
+      // ifdefined は、変数が定義されているかを調べるコマンド（公式マニュアルの ifdefined）。未定義でも警告しない
+      if (cmd === 'ifdefined' && i === 1) {
+        const info = ctx.varMap.get(lower)
+        if (info) recordVariableUsage(ctx, info, lineNum)
+        continue
+      }
 
       if (i > 0 && tokens[i - 1]?.text === '[' && tokens[i + 1]?.text === ']') {
         const info = ctx.varMap.get(lower)

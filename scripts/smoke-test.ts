@@ -386,6 +386,12 @@ assert(
   'integer variables sent as character codes are recorded (literals are not)',
 )
 
+// ifdefined は変数が定義されているかを調べるので、未定義の変数を渡しても警告しない（公式マニュアルの ifdefined）
+assert(
+  !analyzeTTL(`ifdefined maybe_var\nif result = 0 then\n  maybe_var = 1\nendif\n`).diagnostics.some((d) => d.message.includes('未定義の変数')),
+  'ifdefined argument is not an undefined variable use',
+)
+
 console.log('\n=== 9. CLI macro arguments ===')
 const cliEval = evaluateTTL(`send param1\nsend param2\nint2str s paramcnt\nsend s`, {
   macroArgv: ['script.ttl', 'user1', 'user2'],
