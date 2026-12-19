@@ -1629,9 +1629,14 @@ interface StmtResult {
   truncated?: boolean
 }
 
-type BlockRunResult = 'complete' | 'stopAll' | 'stopInclude' | 'stopBlock'
+/**
+ * ブロックを評価した結果。jumpTo はブロックの外のラベルへの goto と、
+ * サブルーチンの中のブロックから return で呼び出し元へ戻るときの行き先（0-based）
+ */
+type BlockRunResult = 'complete' | 'stopAll' | 'stopInclude' | 'stopBlock' | { jumpTo: number }
 
 function blockRunToStmtResult(run: BlockRunResult, nextIdx: number): StmtResult {
+  if (typeof run === 'object') return { nextIdx, jumpTo: run.jumpTo }
   if (run === 'stopAll') return { nextIdx, stopAll: true }
   if (run === 'stopInclude') return { nextIdx, stopInclude: true }
   if (run === 'stopBlock') return { nextIdx, stopBlock: true }
@@ -1720,6 +1725,7 @@ function processBlock(
     const lineNum = i + 1
     // 各反復で上書きし、最終反復（または途中の stopAll）の直前 env を残す
     if (beforeLine) beforeLine.set(lineNum, cloneEnv(env))
+    const callDepth = opts.callStack.length
     const result = processStatement(env, lines, i, beforeLine, afterLine, { ...opts, inBlock: true })
     if (captureLineEnv && afterLine) afterLine.set(lineNum, cloneEnv(env))
     if (result.stopAll) return 'stopAll'
@@ -1732,15 +1738,62 @@ function processBlock(
         i = i + 1
         continue
       }
-      i = result.jumpTo
-    } else {
-      i = result.nextIdx > i ? result.nextIdx + 1 : i + 1
+      if (result.jumpTo >= startIdx && result.jumpTo <= endIdx) {
+        i = result.jumpTo
+        continue
+      }
+      // ブロックの外のサブルーチンを call したときは、return で戻るまでその場で評価して、次の行へ進む
+      if (opts.callStack.length > callDepth) {
+        const sub = runSubroutine(env, lines, result.jumpTo, callDepth, beforeLine, afterLine, opts)
+        if (sub !== 'returned') return sub
+        i = i + 1
+        continue
+      }
+      // ブロックの外への goto と、サブルーチンの中のブロックからの return は、外側に任せる
+      return { jumpTo: result.jumpTo }
     }
+    i = result.nextIdx > i ? result.nextIdx + 1 : i + 1
   }
   return 'complete'
 }
 
-type LoopBodyAction = 'stopAll' | 'stopInclude' | 'break' | 'next'
+/**
+ * ブロックの中から call したサブルーチンを、呼び出しの深さが callDepth に戻る return まで評価する。
+ * マクロの最後まで return が無ければ、マクロが終わったものとして stopAll を返す
+ */
+function runSubroutine(
+  env: Env,
+  lines: string[],
+  targetIdx: number,
+  callDepth: number,
+  beforeLine: Map<number, Env> | null,
+  afterLine: Map<number, Env> | null,
+  opts: EvalOptions,
+): BlockRunResult | 'returned' {
+  const captureLineEnv = shouldCaptureLineEnv(opts, beforeLine)
+  const maxSteps = Math.max(lines.length * 8, 128)
+  let steps = 0
+  let i = targetIdx
+  while (i < lines.length) {
+    if (++steps > maxSteps) return 'stopAll'
+    const lineNum = i + 1
+    if (beforeLine) beforeLine.set(lineNum, cloneEnv(env))
+    const result = processStatement(env, lines, i, beforeLine, afterLine, { ...opts, inBlock: false })
+    if (captureLineEnv && afterLine) afterLine.set(lineNum, cloneEnv(env))
+    if (result.stopAll) return 'stopAll'
+    if (result.stopInclude) return 'stopInclude'
+    if (result.stopBlock) return 'stopBlock'
+    if (result.jumpTo !== undefined) {
+      if (opts.callStack.length <= callDepth) return 'returned'
+      i = result.jumpTo
+      continue
+    }
+    i = result.nextIdx + 1
+  }
+  return 'stopAll'
+}
+
+type LoopBodyAction = 'stopAll' | 'stopInclude' | 'break' | 'next' | { jumpTo: number }
 
 /**
  * ループの本体を 1 回評価する。break ／ continue はこのループのものとして扱う。
@@ -1759,6 +1812,7 @@ function runLoopBody(
 ): LoopBodyAction {
   const loopControl = allowLoopControl ? { breakRequested: false, continueRequested: false } : undefined
   const run = processBlock(env, lines, startIdx, endIdx, beforeLine, afterLine, { ...opts, loopControl })
+  if (typeof run === 'object') return run
   if (!loopControl) {
     if (run === 'stopAll' || run === 'stopInclude') return run
     return run === 'stopBlock' ? 'break' : 'next'
@@ -1826,7 +1880,9 @@ function runRepeatLoop(
     const iterationStart = sendEntries?.length ?? 0
     const action = runLoopBody(env, lines, lineIdx + 1, endIdx - 1, beforeLine, afterLine, opts, loopCommand !== 'do')
     if (iteration === 1) firstIterationEnd = sendEntries?.length
-    if (action === 'stopAll' || action === 'stopInclude') return blockRunToStmtResult(action, endIdx)
+    if (action === 'stopAll' || action === 'stopInclude' || typeof action === 'object') {
+      return blockRunToStmtResult(action, endIdx)
+    }
     if (action === 'break') return { nextIdx: endIdx }
     if (conditions.after) {
       const repeat = conditions.after()
@@ -2030,7 +2086,9 @@ function processStatement(
           ...opts,
           loopFrame,
         })
-        if (action === 'stopAll' || action === 'stopInclude') return blockRunToStmtResult(action, bodyEnd)
+        if (action === 'stopAll' || action === 'stopInclude' || typeof action === 'object') {
+          return blockRunToStmtResult(action, bodyEnd)
+        }
         if (action === 'break') break
       }
     } else {
@@ -2040,7 +2098,9 @@ function processStatement(
       }
       // 展開しない for は 1 回分だけ評価する。中の break ／ continue はこのループのもの
       const action = runLoopBody(env, lines, lineIdx + 1, bodyEnd - 1, beforeLine, afterLine, opts)
-      if (action === 'stopAll' || action === 'stopInclude') return blockRunToStmtResult(action, bodyEnd)
+      if (action === 'stopAll' || action === 'stopInclude' || typeof action === 'object') {
+        return blockRunToStmtResult(action, bodyEnd)
+      }
     }
     return { nextIdx: bodyEnd }
   }

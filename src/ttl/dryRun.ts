@@ -266,7 +266,11 @@ interface StmtResult {
   truncated?: boolean
 }
 
-type BlockRunResult = 'complete' | 'stopAll' | 'stopBlock' | 'stopInclude'
+/**
+ * ブロックを実行した結果。jumpTo はブロックの外のラベルへの goto と、
+ * サブルーチンの中のブロックから return で呼び出し元へ戻るときの行き先（0-based）
+ */
+type BlockRunResult = 'complete' | 'stopAll' | 'stopBlock' | 'stopInclude' | { jumpTo: number }
 
 function formatLocation(lineNum: number, prefix?: string): string {
   return prefix ? `${prefix}:L${lineNum}` : `L${lineNum}`
@@ -1738,16 +1742,61 @@ export class DryRunSession {
     while (i <= endIdx && !this.stopped) {
       const step = await this.advanceStep(i + 1, execOpts.locationPrefix)
       if (step === 'abort') return 'stopAll'
+      const callDepth = execOpts.callStack.length
       const result = await this.processStatement(env, lines, i, { ...execOpts, inBlock: true })
       if (result.stopAll) return 'stopAll'
       if (result.stopInclude) return 'stopInclude'
       if (result.stopBlock) return 'stopBlock'
       if (execOpts.loopControl?.breakRequested) return 'stopBlock'
       if (execOpts.loopControl?.continueRequested) return 'stopBlock'
-      if (result.jumpTo !== undefined) i = result.jumpTo
-      else i = result.nextIdx > i ? result.nextIdx + 1 : i + 1
+      if (result.jumpTo !== undefined) {
+        if (result.jumpTo >= startIdx && result.jumpTo <= endIdx) {
+          i = result.jumpTo
+          continue
+        }
+        // ブロックの外のサブルーチンを call したときは、return で戻るまでその場で実行して、次の行へ進む
+        if (execOpts.callStack.length > callDepth) {
+          const sub = await this.runSubroutine(env, lines, result.jumpTo, callDepth, execOpts)
+          if (sub !== 'returned') return sub
+          i = i + 1
+          continue
+        }
+        // ブロックの外への goto と、サブルーチンの中のブロックからの return は、外側に任せる
+        return { jumpTo: result.jumpTo }
+      }
+      i = result.nextIdx > i ? result.nextIdx + 1 : i + 1
     }
     return 'complete'
+  }
+
+  /**
+   * ブロックの中から call したサブルーチンを、呼び出しの深さが callDepth に戻る return まで実行する。
+   * サブルーチンの中の break ／ continue は、呼び出し元のループのものとして扱わない
+   */
+  private async runSubroutine(
+    env: Env,
+    lines: string[],
+    targetIdx: number,
+    callDepth: number,
+    execOpts: ExecOptions,
+  ): Promise<BlockRunResult | 'returned'> {
+    const subOpts: ExecOptions = { ...execOpts, inBlock: false, loopControl: undefined }
+    let i = targetIdx
+    while (i < lines.length && !this.stopped) {
+      const step = await this.advanceStep(i + 1, execOpts.locationPrefix)
+      if (step === 'abort') return 'stopAll'
+      const result = await this.processStatement(env, lines, i, subOpts)
+      if (result.stopAll) return 'stopAll'
+      if (result.stopInclude) return 'stopInclude'
+      if (result.stopBlock) return 'stopBlock'
+      if (result.jumpTo !== undefined) {
+        if (execOpts.callStack.length <= callDepth) return 'returned'
+        i = result.jumpTo
+        continue
+      }
+      i = result.nextIdx + 1
+    }
+    return 'stopAll'
   }
 
   private blockRunNeedsStopBlock(
@@ -1778,6 +1827,7 @@ export class DryRunSession {
             const run = await this.processBlock(env, lines, bodyStart, bodyEnd, execOpts)
             if (run === 'stopAll') return { nextIdx: endIdx, stopAll: true }
             if (run === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
+            if (typeof run === 'object') return { nextIdx: endIdx, jumpTo: run.jumpTo }
             if (this.blockRunNeedsStopBlock(run, execOpts)) return { nextIdx: endIdx, stopBlock: true }
           }
         }
@@ -1808,6 +1858,7 @@ export class DryRunSession {
             const run = await this.processBlock(env, lines, bodyStart, bodyEnd, execOpts)
             if (run === 'stopAll') return { nextIdx: endIdx, stopAll: true }
             if (run === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
+            if (typeof run === 'object') return { nextIdx: endIdx, jumpTo: run.jumpTo }
             if (this.blockRunNeedsStopBlock(run, execOpts)) return { nextIdx: endIdx, stopBlock: true }
           }
           executed = true
@@ -1824,7 +1875,8 @@ export class DryRunSession {
   private finishLoopBody(
     run: BlockRunResult,
     loopControl: { breakRequested: boolean; continueRequested: boolean },
-  ): 'stopAll' | 'stopInclude' | 'break' | 'continue' | 'next' {
+  ): 'stopAll' | 'stopInclude' | 'break' | 'continue' | 'next' | { jumpTo: number } {
+    if (typeof run === 'object') return run
     if (run === 'stopAll') return 'stopAll'
     if (run === 'stopInclude') return 'stopInclude'
     if (loopControl.continueRequested) {
@@ -2061,6 +2113,7 @@ export class DryRunSession {
           const action = this.finishLoopBody(run, loopControl)
           if (action === 'stopAll') return { nextIdx: bodyEnd, stopAll: true }
           if (action === 'stopInclude') return { nextIdx: bodyEnd, stopInclude: true }
+          if (typeof action === 'object') return { nextIdx: bodyEnd, jumpTo: action.jumpTo }
           if (action === 'break') break
           if (action === 'continue') continue
         }
@@ -2071,12 +2124,14 @@ export class DryRunSession {
         const action = this.finishLoopBody(run, loopControl)
         if (action === 'stopAll') return { nextIdx: bodyEnd, stopAll: true }
         if (action === 'stopInclude') return { nextIdx: bodyEnd, stopInclude: true }
+        if (typeof action === 'object') return { nextIdx: bodyEnd, jumpTo: action.jumpTo }
       } else {
         const loopControl = { breakRequested: false, continueRequested: false }
         const run = await this.processBlock(env, lines, lineIdx + 1, bodyEnd - 1, { ...execOpts, loopControl })
         const action = this.finishLoopBody(run, loopControl)
         if (action === 'stopAll') return { nextIdx: bodyEnd, stopAll: true }
         if (action === 'stopInclude') return { nextIdx: bodyEnd, stopInclude: true }
+        if (typeof action === 'object') return { nextIdx: bodyEnd, jumpTo: action.jumpTo }
       }
       return { nextIdx: bodyEnd }
     }
@@ -2102,6 +2157,7 @@ export class DryRunSession {
         const action = this.finishLoopBody(run, loopControl)
         if (action === 'stopAll') return { nextIdx: endIdx, stopAll: true }
         if (action === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
+        if (typeof action === 'object') return { nextIdx: endIdx, jumpTo: action.jumpTo }
         if (action === 'break') break
         if (action === 'continue') continue
       }
@@ -2136,6 +2192,7 @@ export class DryRunSession {
         const run = await this.processBlock(env, lines, lineIdx + 1, endIdx - 1, { ...execOpts, loopControl: undefined })
         if (run === 'stopAll') return { nextIdx: endIdx, stopAll: true }
         if (run === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
+        if (typeof run === 'object') return { nextIdx: endIdx, jumpTo: run.jumpTo }
         if (tail) {
           const repeat = await this.resolveDoLoopCondition(tail, endIdx + 1, env, execOpts)
           if (repeat === undefined && this.stopped) return { nextIdx: endIdx, stopAll: true }
@@ -2163,6 +2220,7 @@ export class DryRunSession {
         const action = this.finishLoopBody(run, loopControl)
         if (action === 'stopAll') return { nextIdx: endIdx, stopAll: true }
         if (action === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
+        if (typeof action === 'object') return { nextIdx: endIdx, jumpTo: action.jumpTo }
         if (action === 'break') break
         // continue でも until の条件を調べてから次の回へ進む
         const cond = await this.resolveDryRunCondition(line, lineIdx, lineNum, env, 'until', execOpts)
@@ -2201,6 +2259,7 @@ export class DryRunSession {
         if (run === 'stopAll') {
           return { nextIdx: endIdx, stopAll: true }
         }
+        if (typeof run === 'object') return { nextIdx: endIdx, jumpTo: run.jumpTo }
         return { nextIdx: endIdx }
       }
     }

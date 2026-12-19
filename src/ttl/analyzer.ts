@@ -6,6 +6,7 @@ import {
 import { checkCommandArgs, findAssignmentIndex } from './argChecker'
 import { checkAssignmentRhsCommandMisuse } from './assignmentCommandMisuse'
 import { collectFlushrecvBeforeSendDiagnostics } from './flushrecvBeforeSend'
+import { collectGotoOutOfLoopDiagnostics } from './gotoOutOfLoop'
 import { collectConsecutiveSendDiagnostics } from './consecutiveSend'
 import {
   isGroupedStringExprStart,
@@ -1458,6 +1459,8 @@ export function analyzeTTL(source: string, options?: AnalyzeOptions): AnalysisRe
   }
 
   analyzeLines(lines, ctx, {})
+
+  for (const d of collectGotoOutOfLoopDiagnostics(lines)) pushDiagnostic(ctx, d)
 
   if (options?.checkFlushrecvBeforeSend) {
     const ignored = options.ignoredFlushrecvWarningLines
