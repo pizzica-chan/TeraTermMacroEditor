@@ -249,9 +249,10 @@ sendln 'after'
 `
   const ev = evaluateTTL(src)
   const payloads = ev.sendEntries.map((e) => e.payload)
-  assert.ok(payloads.length > 2, `while+indeterminate break must not exit in one iter: ${payloads.join(',')}`)
-  assert.equal(payloads[payloads.length - 1], 'after')
-  assert.ok(payloads.filter((p) => p === 'x').length > 1, `expected many x, got ${payloads.join(',')}`)
+  // break が効かずに上限まで回ったループは送信データを 1 回分だけ残して「繰り返し」の印を付ける
+  // （scripts/test-repeat-loop-sends.ts）。印が付いていれば、1 回で抜けていない
+  assert.deepEqual(payloads, ['x', 'after'], `while+indeterminate break: ${payloads.join(',')}`)
+  assert.equal(ev.sendEntries[0]?.repeatInfo?.loopLine, 1, 'while+indeterminate break must not exit in one iter')
 }
 
 {

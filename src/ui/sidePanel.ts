@@ -402,11 +402,16 @@ export function createSidePanel(
       const otherSendCount = sendEntries.length - sendCount - sendlnCount
       const unresolvedCount = countUnresolvedSendEntries(sendEntries)
       const loopExpanded = sendEntries.some((e) => e.loopInfo)
+      const repeated = sendEntries.some((e) => e.repeatInfo)
       const otherLabel = otherSendCount > 0 ? ` / その他 ${otherSendCount}` : ''
+      // 回数を決められないループの行は 1 回分だけなので、件数は実際に送る数と違う
+      const repeatLabel = repeated ? '、繰り返しは 1 回分' : ''
       const base =
         loopExpanded
-          ? `合計 ${sendEntries.length} 件（send ${sendCount} / sendln ${sendlnCount}${otherLabel}、ループ展開）`
-          : `send ${sendCount} / sendln ${sendlnCount}${otherLabel}`
+          ? `合計 ${sendEntries.length} 件（send ${sendCount} / sendln ${sendlnCount}${otherLabel}、ループ展開${repeatLabel}）`
+          : repeated
+            ? `send ${sendCount} / sendln ${sendlnCount}${otherLabel}（繰り返しは 1 回分）`
+            : `send ${sendCount} / sendln ${sendlnCount}${otherLabel}`
       statsEl.textContent =
         unresolvedCount > 0 ? `${base}（未解決 ${unresolvedCount}）` : base
       sendCopyBtn.disabled = sendEntries.length === 0
@@ -948,6 +953,9 @@ export function createSidePanel(
     const loopBadge = entry.loopInfo
       ? `<span class="badge send-loop" title="for ${escapeAttr(entry.loopInfo.variable)} ループ展開">${escapeHtml(entry.loopInfo.variable)}=${entry.loopInfo.value} (${entry.loopInfo.index}/${entry.loopInfo.total})</span>`
       : ''
+    const repeatBadge = entry.repeatInfo
+      ? `<span class="badge send-loop" title="L${entry.repeatInfo.loopLine} の ${entry.repeatInfo.loopCommand} で繰り返して送ります。回数を解析では決められないので、1 回分だけ表示しています">繰り返し（回数は実行時に決まる）</span>`
+      : ''
     const gotoBtn =
       entry.location
         ? `<button type="button" class="send-goto" data-location="${escapeAttr(entry.location)}" title="行へ移動">⌖</button>`
@@ -960,6 +968,7 @@ export function createSidePanel(
           <span class="send-location">${escapeHtml(entry.location)}</span>
           <span class="send-cmd">${entry.command}</span>
           ${loopBadge}
+          ${repeatBadge}
           ${gotoBtn}
         </div>
         <div class="send-payload"${payloadTitle}>${payloadHtml}${entry.addsNewline ? '<span class="send-nl-mark">↵</span>' : ''}</div>

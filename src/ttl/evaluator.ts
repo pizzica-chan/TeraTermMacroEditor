@@ -131,9 +131,38 @@ export interface SendEntry {
     index: number
     total: number
   }
+  /**
+   * 回数を解析で決められないループ（while / until / do）の中で送る行。
+   * 1 回目の分だけを送信データに残し、この印を付ける
+   */
+  repeatInfo?: {
+    /** ループを始める行（1-based） */
+    loopLine: number
+    loopCommand: 'while' | 'until' | 'do'
+  }
 }
 
 type Env = Map<string, RuntimeValue>
+
+/**
+ * while / until / do が評価の上限まで回っても終わらなかったときは、回数を解析で決められない。
+ * 上限の回数ぶん同じ行を並べないように、送信データは 1 回目の分だけ残して印を付ける。
+ * 入れ子のループでは内側のループの印を残す
+ */
+function keepFirstIterationSends(
+  sendEntries: SendEntry[] | undefined,
+  loopStart: number,
+  firstIterationEnd: number | undefined,
+  loopLine: number,
+  loopCommand: 'while' | 'until' | 'do',
+): void {
+  if (!sendEntries || firstIterationEnd === undefined) return
+  sendEntries.splice(firstIterationEnd)
+  for (let i = loopStart; i < firstIterationEnd; i++) {
+    const entry = sendEntries[i]!
+    if (!entry.repeatInfo) entry.repeatInfo = { loopLine, loopCommand }
+  }
+}
 
 function forLoopIterationCount(start: number, end: number): number {
   return Math.abs(end - start) + 1
@@ -1895,22 +1924,36 @@ function processStatement(
 
   if (cmd === 'while') {
     const endIdx = findBlockEnd(lines, lineIdx, 'while', 'endwhile')
+    const loopStart = opts.sendEntries?.length ?? 0
+    let firstIterationEnd: number | undefined
+    let finished = false
     let iterations = 0
     while (iterations++ < MAX_LOOP_ITERATIONS) {
-      if (tryEvalCondition(line, lineIdx, env, 'while') !== true) break
+      if (tryEvalCondition(line, lineIdx, env, 'while') !== true) {
+        finished = true
+        break
+      }
       const loopControl = { breakRequested: false, continueRequested: false }
       const run = processBlock(env, lines, lineIdx + 1, endIdx - 1, beforeLine, afterLine, {
         ...opts,
         loopControl,
       })
+      if (iterations === 1) firstIterationEnd = opts.sendEntries?.length
       if (run === 'stopAll' || run === 'stopInclude') return blockRunToStmtResult(run, endIdx)
-      if (run === 'stopBlock' || loopControl.breakRequested) break
+      if (run === 'stopBlock' || loopControl.breakRequested) {
+        finished = true
+        break
+      }
     }
+    if (!finished) keepFirstIterationSends(opts.sendEntries, loopStart, firstIterationEnd, lineIdx + 1, 'while')
     return { nextIdx: endIdx }
   }
 
   if (cmd === 'until') {
     const endIdx = findBlockEnd(lines, lineIdx, 'until', 'enduntil')
+    const loopStart = opts.sendEntries?.length ?? 0
+    let firstIterationEnd: number | undefined
+    let finished = false
     let iterations = 0
     while (iterations++ < MAX_LOOP_ITERATIONS) {
       const loopControl = { breakRequested: false, continueRequested: false }
@@ -1918,10 +1961,14 @@ function processStatement(
         ...opts,
         loopControl,
       })
+      if (iterations === 1) firstIterationEnd = opts.sendEntries?.length
       if (run === 'stopAll' || run === 'stopInclude') return blockRunToStmtResult(run, endIdx)
-      if (run === 'stopBlock' || loopControl.breakRequested) break
-      if (tryEvalCondition(line, lineIdx, env, 'until') === true) break
+      if (run === 'stopBlock' || loopControl.breakRequested || tryEvalCondition(line, lineIdx, env, 'until') === true) {
+        finished = true
+        break
+      }
     }
+    if (!finished) keepFirstIterationSends(opts.sendEntries, loopStart, firstIterationEnd, lineIdx + 1, 'until')
     return { nextIdx: endIdx }
   }
 
@@ -1933,17 +1980,28 @@ function processStatement(
       (token, index) =>
         index > loopOffset && token.kind === 'identifier' && token.text.toLowerCase() === 'while',
     )
+    const loopStart = opts.sendEntries?.length ?? 0
+    let firstIterationEnd: number | undefined
+    let finished = false
     let iterations = 0
     while (iterations++ < MAX_LOOP_ITERATIONS) {
       const run = processBlock(env, lines, lineIdx + 1, endIdx - 1, beforeLine, afterLine, {
         ...opts,
         loopControl: undefined,
       })
+      if (iterations === 1) firstIterationEnd = opts.sendEntries?.length
       if (run === 'stopAll' || run === 'stopInclude') return blockRunToStmtResult(run, endIdx)
-      if (run === 'stopBlock') break
+      if (run === 'stopBlock') {
+        finished = true
+        break
+      }
       if (whileIndex < 0) continue
-      if (evalBoolExpr(loopTokens.slice(whileIndex + 1), env) !== true) break
+      if (evalBoolExpr(loopTokens.slice(whileIndex + 1), env) !== true) {
+        finished = true
+        break
+      }
     }
+    if (!finished) keepFirstIterationSends(opts.sendEntries, loopStart, firstIterationEnd, lineIdx + 1, 'do')
     return { nextIdx: endIdx }
   }
 
