@@ -1156,6 +1156,8 @@ export function bindArrayElementArgs(
 ): { tokens: Token[]; restore: () => void } {
   const cmd = tokens[offset]?.kind === 'identifier' ? tokens[offset]!.text.toLowerCase() : ''
   const none = { tokens, restore: () => {} }
+  // 配列の要素の無い行（ほとんどの行）は、代入かどうかを調べる前に抜ける
+  if (!tokens.some((tok) => tok.text === '[')) return none
   if (!cmd || cmd === 'strdim' || cmd === 'intdim' || findAssignmentIndex(tokens, offset) > offset) return none
   const bindings: Array<{ temp: string; name: string; index: number; original: RuntimeValue | undefined }> = []
   const out: Token[] = []
