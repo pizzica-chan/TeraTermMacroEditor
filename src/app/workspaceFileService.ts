@@ -4,6 +4,7 @@ import type { EditorTab } from '../ui/tabManager'
 import { MAX_TABS } from '../ui/tabManager'
 import { createDefaultDocumentSettings, saveAppSettings } from '../storage/appSettings'
 import type { EditorState } from '@codemirror/state'
+import { findSampleMacro } from './sampleMacros'
 
 export interface WorkspaceFileServiceHost {
   getActiveTab(): EditorTab
@@ -280,6 +281,23 @@ export function createWorkspaceFileService(host: WorkspaceFileServiceHost) {
     })
   }
 
+  /** サンプルのマクロを新しいタブに開く。保存していない状態で開くので、保存するときは場所を選ぶ */
+  function handleOpenSample(sampleId: string) {
+    const sample = findSampleMacro(sampleId)
+    if (!sample) return
+    if (!host.canAddTab()) {
+      alert(`タブは最大 ${MAX_TABS} 個まで開けます。`)
+      return
+    }
+    host.stopDryRunIfRunning()
+    host.addTab({
+      fileName: sample.fileName,
+      editorState: host.createEditorState(sample.text),
+      docSettings: createDefaultDocumentSettings(),
+      activate: true,
+    })
+  }
+
   function handleEncodingChange(encoding: TextEncoding) {
     const tab = host.getActiveTab()
     const { text, warning } = tab.docSettings.changeEncoding(host.getEditorValue(), encoding)
@@ -356,6 +374,7 @@ export function createWorkspaceFileService(host: WorkspaceFileServiceHost) {
     handleOpen,
     handleSave,
     handleNewTab,
+    handleOpenSample,
     handleEncodingChange,
     handleNewlineChange,
     setupFileDrop,

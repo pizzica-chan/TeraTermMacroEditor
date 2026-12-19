@@ -2,6 +2,7 @@ import type { EditorInstance } from '../editor/createEditor'
 import type { TextEncoding, NewlineType } from '../text/types'
 import { ENCODING_LABELS, NEWLINE_LABELS } from '../text/types'
 import { canOfferLocalDownload, LOCAL_HTML_FILE_NAME } from '../app/localHtml'
+import { SAMPLE_MACROS } from '../app/sampleMacros'
 
 export interface ToolbarActions {
   onNew: () => void
@@ -9,6 +10,8 @@ export interface ToolbarActions {
   onSave: () => void
   onThemeToggle: () => void
   onOpenOptions?: () => void
+  /** サンプルのマクロを新しいタブに開く */
+  onOpenSample?: (sampleId: string) => void
   onEncodingChange: (encoding: TextEncoding) => void
   onNewlineChange: (newline: NewlineType) => void
   onCloseTab?: () => void
@@ -33,6 +36,13 @@ export function createToolbar(container: HTMLElement, editor: EditorInstance, ac
       <button id="btn-new" title="新規 (Ctrl+N)">新規</button>
       <button id="btn-open" title="開く (Ctrl+O)">開く</button>
       <button id="btn-save" title="保存 (Ctrl+S)">保存</button>
+      <label class="toolbar-select-label" title="参考になるマクロを、新しいタブに開きます">
+        <span class="select-caption">サンプル</span>
+        <select id="sel-sample">
+          <option value="" selected>選んで開く</option>
+          ${SAMPLE_MACROS.map((sample) => `<option value="${sample.id}">${sample.title}</option>`).join('')}
+        </select>
+      </label>
       <div class="toolbar-divider"></div>
       <button id="btn-undo" title="元に戻す (Ctrl+Z)">↶ 戻す</button>
       <button id="btn-redo" title="やり直し (Ctrl+Y)">↷ やり直し</button>
@@ -72,6 +82,14 @@ export function createToolbar(container: HTMLElement, editor: EditorInstance, ac
   container.querySelector('#btn-dryrun-stop')!.addEventListener('click', () => actions.onDryRunStop?.())
   container.querySelector('#btn-theme')!.addEventListener('click', actions.onThemeToggle)
   container.querySelector('#btn-options')!.addEventListener('click', () => actions.onOpenOptions?.())
+
+  const sampleSelect = container.querySelector<HTMLSelectElement>('#sel-sample')!
+  sampleSelect.addEventListener('change', () => {
+    const sampleId = sampleSelect.value
+    // 同じサンプルをもう一度選べるように、見出しの項目に戻す
+    sampleSelect.value = ''
+    if (sampleId) actions.onOpenSample?.(sampleId)
+  })
 
   container.querySelector('#sel-encoding')!.addEventListener('change', (e) => {
     if (suppressSelectChange) return

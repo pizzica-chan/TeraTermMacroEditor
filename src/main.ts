@@ -465,6 +465,7 @@ function handleCloseTab() {
 
 createToolbar(document.querySelector('#toolbar')!, editor, {
   onNew: () => files.handleNewTab(),
+  onOpenSample: (sampleId: string) => files.handleOpenSample(sampleId),
   onOpen: () => {
     void files.handleOpen()
   },
