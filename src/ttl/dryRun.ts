@@ -53,6 +53,7 @@ import { evalTtlIntExprAt, parseForLoopRangeExprs, type TtlIntExprResolve } from
 import { formatGetdate, formatGettime } from './ttlDateTime'
 import {
   buildStringFromOperands,
+  bindArrayElementArgs,
   collectSendPayload,
   collectWaitPatternDetails,
   evalGroupedStringExprAt,
@@ -1197,6 +1198,23 @@ export class DryRunSession {
   }
 
   private async processLineEffects(
+    env: Env,
+    lineNum: number,
+    tokens: Token[],
+    offset: number,
+    cmd: string,
+    execOpts: ExecOptions,
+  ): Promise<void> {
+    // 引数の配列の要素（a[2]）は、一時的な変数に置き換えて実行し、あとで要素へ書き戻す
+    const bound = bindArrayElementArgs(env, tokens, offset)
+    try {
+      await this.processLineEffectTokens(env, lineNum, bound.tokens, offset, cmd, execOpts)
+    } finally {
+      bound.restore()
+    }
+  }
+
+  private async processLineEffectTokens(
     env: Env,
     lineNum: number,
     tokens: Token[],

@@ -59,6 +59,46 @@ export function isGroupedStringExprStart(tokens: Token[], start: number): boolea
   return false
 }
 
+/**
+ * 空白区切りの論理引数それぞれの先頭トークンの位置（countGroupedArgs と同じ区切り方）。
+ * 配列の要素（a[2]）は 4 トークンで 1 引数になるので、引数の番号とトークンの位置がずれる
+ */
+export function groupedArgStarts(tokens: Token[], start = 0): number[] {
+  const starts: number[] = []
+  let i = start
+  while (i < tokens.length) {
+    const argStart = i
+    let consumed = false
+    while (i < tokens.length) {
+      if (consumed && tokenGapBefore(tokens, i)) break
+      const next = consumeOperand(tokens, i)
+      if (next === null) break
+      consumed = true
+      i = next
+    }
+    if (!consumed) break
+    starts.push(argStart)
+  }
+  return starts
+}
+
+/** 引数に配列の要素（a[2]）があるか */
+export function hasArrayElementArg(tokens: Token[], start = 0): boolean {
+  for (let i = start; i + 1 < tokens.length; i++) {
+    if (tokens[i]!.kind === 'identifier' && tokens[i + 1]!.text === '[') return true
+  }
+  return false
+}
+
+/**
+ * 引数の番号（1 から）を、その引数の先頭トークンの位置に直す。tokens[0] はコマンド。
+ * 配列の要素の引数が無い行では、これまでどおり番号をそのまま位置として使う
+ */
+export function argTokenIndex(tokens: Token[], argNumber: number): number {
+  if (!hasArrayElementArg(tokens, 1)) return argNumber
+  return groupedArgStarts(tokens, 1)[argNumber - 1] ?? argNumber
+}
+
 /** 空白区切りの論理引数個数（'a'#13'b' は 1 個） */
 export function countGroupedArgs(tokens: Token[], start = 0): number {
   let count = 0

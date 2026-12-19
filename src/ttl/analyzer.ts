@@ -9,6 +9,7 @@ import { collectFlushrecvBeforeSendDiagnostics } from './flushrecvBeforeSend'
 import { collectGotoOutOfLoopDiagnostics } from './gotoOutOfLoop'
 import { collectConsecutiveSendDiagnostics } from './consecutiveSend'
 import {
+  argTokenIndex,
   isGroupedStringExprStart,
   resolveStaticControlPart,
   resolveStaticGroupedString,
@@ -855,8 +856,11 @@ function registerCommandOutputVariables(
   }
 
   for (const slot of effect.variables ?? []) {
-    const tok = tokens[slot.index]
+    const tokIndex = argTokenIndex(tokens, slot.index)
+    const tok = tokens[tokIndex]
     if (tok?.kind !== 'identifier') continue
+    // 配列の要素へ出力するとき（filereadln fh lines[i]）は、配列そのものの型を変えない
+    if (tokens[tokIndex + 1]?.text === '[') continue
     registerSlot(tok.text, slot.type === 'integer' ? 'integer' : 'string', isSystemVariable(tok.text))
   }
 
@@ -1333,7 +1337,7 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
 
     const assignVarKey = assignVarName?.toLowerCase() ?? null
     const arrayAssignName = assignIdx > 0 ? isArrayAssignTarget(tokens, assignIdx) : null
-    const outputVarIndices = getOutputVariableIndices(cmd)
+    const outputVarIndices = new Set([...getOutputVariableIndices(cmd)].map((argNumber) => argTokenIndex(tokens, argNumber)))
 
     for (let i = 0; i < tokens.length; i++) {
       const tok = tokens[i]!

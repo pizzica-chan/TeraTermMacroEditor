@@ -1143,6 +1143,65 @@ function applyCommandOutputEffects(
   return applied
 }
 
+/**
+ * コマンドの引数の配列の要素（a[2]、lines[i]）を、一時的な変数に置き換える。
+ * コマンドの評価は 1 引数を 1 トークンとして読むので、要素を 1 トークンの変数にしてから評価し、
+ * 評価のあとで、その変数に入った値を要素へ書き戻す（strcopy a[1] 2 3 s、filereadln fh lines[i] など）。
+ * 代入の行と strdim ／ intdim はこれまでどおり自分で配列を扱う
+ */
+export function bindArrayElementArgs(
+  env: Env,
+  tokens: Token[],
+  offset: number,
+): { tokens: Token[]; restore: () => void } {
+  const cmd = tokens[offset]?.kind === 'identifier' ? tokens[offset]!.text.toLowerCase() : ''
+  const none = { tokens, restore: () => {} }
+  if (!cmd || cmd === 'strdim' || cmd === 'intdim' || findAssignmentIndex(tokens, offset) > offset) return none
+  const bindings: Array<{ temp: string; name: string; index: number; original: RuntimeValue | undefined }> = []
+  const out: Token[] = []
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    const indexTok = tokens[i + 2]
+    const close = tokens[i + 3]
+    if (
+      i > offset
+      && tok.kind === 'identifier'
+      && tokens[i + 1]?.text === '['
+      && indexTok
+      && close?.text === ']'
+      && env.get(tok.text.toLowerCase())?.kind === 'array'
+    ) {
+      const index = resolveArrayIndex(indexTok, env)
+      if (index !== undefined) {
+        // 区切りの判定（トークンの間の空白）を変えないよう、元の a[2] と同じ長さの名前にする
+        const span = close.column + 1 - tok.column
+        const temp = `_ae${bindings.length}`.padEnd(span, '_')
+        const original = evalArrayElement(tok.text, indexTok, env)
+        if (original) env.set(temp.toLowerCase(), original)
+        else env.delete(temp.toLowerCase())
+        bindings.push({ temp: temp.toLowerCase(), name: tok.text, index, original: env.get(temp.toLowerCase()) })
+        out.push({ ...tok, text: temp })
+        i += 3
+        continue
+      }
+    }
+    out.push(tok)
+  }
+  if (bindings.length === 0) return none
+  return {
+    tokens: out,
+    restore: () => {
+      for (const binding of bindings) {
+        const after = env.get(binding.temp)
+        if (after && after !== binding.original && (after.kind === 'str' || after.kind === 'int')) {
+          setArrayElement(env, binding.name, binding.index, after)
+        }
+        env.delete(binding.temp)
+      }
+    },
+  }
+}
+
 function processLine(
   env: Env,
   line: string,
@@ -1150,7 +1209,21 @@ function processLine(
   knownLabels: ReadonlySet<string> | undefined,
   seq: { next: number },
 ): void {
-  const tokens = tokenizeLine(line, lineNum)
+  const lineTokens = tokenizeLine(line, lineNum)
+  const bound = bindArrayElementArgs(env, lineTokens, lineTokens[0]?.kind === 'label' ? 1 : 0)
+  try {
+    processLineTokens(env, bound.tokens, knownLabels, seq)
+  } finally {
+    bound.restore()
+  }
+}
+
+function processLineTokens(
+  env: Env,
+  tokens: Token[],
+  knownLabels: ReadonlySet<string> | undefined,
+  seq: { next: number },
+): void {
   if (tokens.length === 0) return
 
   let offset = 0
