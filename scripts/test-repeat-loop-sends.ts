@@ -76,4 +76,70 @@ assert.deepEqual(
 )
 assert.equal(sends(hostList, new Map([[ifLine, true]]))[0]!.line, pingLine)
 
+function summaryWithZero(entries: SendEntry[]): string[] {
+  return entries.map((entry) => {
+    const info = entry.repeatInfo
+    const mark = info ? ` [${info.loopCommand} L${info.loopLine}${info.mayBeZero ? ' 0' : ''}]` : ''
+    return `L${entry.line} ${entry.payload}${mark}`
+  })
+}
+
+// while の条件を決められないときは、1 回分を「0 回のこともある」印で出す（以前は 1 行も出なかった）
+assert.deepEqual(
+  summaryWithZero(sends(`yesnobox 'a' 'b'\nwhile result\n  sendln 'x'\n  yesnobox 'a' 'b'\nendwhile\nsendln 'after'\n`)),
+  ['L3 x [while L2 0]', 'L6 after'],
+)
+// 本体の中の end は、ループの後ろの送信を消さない（本体は 1 回も実行しないことがある）
+assert.deepEqual(
+  summaryWithZero(sends(`yesnobox 'a' 'b'\nwhile result\n  sendln 'x'\n  end\nendwhile\nsendln 'after'\n`)),
+  ['L3 x [while L2 0]', 'L6 after'],
+)
+// 本体の代入は、未確定の if と同じく後ろの行へ伝えない
+{
+  const result = evaluateTTL(`n = 5\nyesnobox 'a' 'b'\nwhile result\n  n = 7\nendwhile\nsendln 'after'\n`)
+  assert.deepEqual(result.beforeLine.get(6)?.get('n'), { kind: 'int', value: 5 })
+}
+// 2 回目から条件を決められなくなったときは、決まった回の後ろに 1 回分を印付きで出す
+assert.deepEqual(
+  summaryWithZero(sends(`result = 1\nwhile result\n  sendln 'x'\n  yesnobox 'a' 'b'\nendwhile\n`)),
+  ['L3 x', 'L3 x [while L2 0]'],
+)
+// 外側のループが 0 回のことがあるなら、内側のループの行にもそう出す
+assert.deepEqual(
+  summaryWithZero(sends(`yesnobox 'a' 'b'\nwhile result\n  while 1\n    sendln 'x'\n    wait '$'\n  endwhile\nendwhile\n`)),
+  ['L4 x [while L3 0]'],
+)
+
+// do ～ loop while の条件を決められないときは、1 回分に印を付ける（do は少なくとも 1 回実行する）
+assert.deepEqual(
+  summaryWithZero(sends(`do\n  sendln 'x'\n  yesnobox 'a' 'b'\nloop while result\nsendln 'after'\n`)),
+  ['L2 x [do L1]', 'L5 after'],
+)
+
+// do と loop には while ／ until の条件を書ける（公式マニュアルの do, loop）
+assert.deepEqual(summary(sends(`i = 0\ndo while i < 2\n  sendln 'x'\n  i = i + 1\nloop\nsendln 'after'\n`)), ['L3 x', 'L3 x', 'L6 after'])
+assert.deepEqual(summary(sends(`i = 0\ndo until i = 2\n  sendln 'x'\n  i = i + 1\nloop\n`)), ['L3 x', 'L3 x'])
+assert.deepEqual(summary(sends(`i = 0\ndo\n  sendln 'x'\n  i = i + 1\nloop until i = 3\n`)), ['L3 x', 'L3 x', 'L3 x'])
+// do に書いた条件が偽なら 1 回も実行しない。loop に書いた条件なら 1 回は実行する
+assert.deepEqual(summary(sends(`do while 0\n  sendln 'x'\nloop\nsendln 'after'\n`)), ['L4 after'])
+assert.deepEqual(summary(sends(`do\n  sendln 'x'\nloop while 0\n`)), ['L2 x'])
+assert.deepEqual(
+  summaryWithZero(sends(`yesnobox 'a' 'b'\ndo while result\n  sendln 'x'\nloop\n`)),
+  ['L3 x [do L2 0]'],
+)
+
+// continue は次の回へ進む（以前はループ全体を終えていた）
+assert.deepEqual(
+  summary(sends(`for i 1 3\n  if i = 2 then\n    continue\n  endif\n  sendln 'x' i\nnext\nsendln 'after'\n`)),
+  ['L5 x1', 'L5 x3', 'L7 after'],
+)
+assert.deepEqual(
+  summary(sends(`i = 0\nwhile i < 3\n  i = i + 1\n  if i = 2 continue\n  int2str s i\n  sendln s\nendwhile\n`)),
+  ['L6 1', 'L6 3'],
+)
+assert.deepEqual(
+  summary(sends(`i = 0\nuntil i >= 3\n  i = i + 1\n  if i = 2 continue\n  int2str s i\n  sendln s\nenduntil\n`)),
+  ['L6 1', 'L6 3'],
+)
+
 console.log('repeat-loop-sends: ok')

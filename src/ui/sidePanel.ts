@@ -953,9 +953,7 @@ export function createSidePanel(
     const loopBadge = entry.loopInfo
       ? `<span class="badge send-loop" title="for ${escapeAttr(entry.loopInfo.variable)} ループ展開">${escapeHtml(entry.loopInfo.variable)}=${entry.loopInfo.value} (${entry.loopInfo.index}/${entry.loopInfo.total})</span>`
       : ''
-    const repeatBadge = entry.repeatInfo
-      ? `<span class="badge send-loop" title="L${entry.repeatInfo.loopLine} の ${entry.repeatInfo.loopCommand} で繰り返して送ります。回数を解析では決められないので、1 回分だけ表示しています">繰り返し（回数は実行時に決まる）</span>`
-      : ''
+    const repeatBadge = entry.repeatInfo ? renderRepeatBadge(entry.repeatInfo) : ''
     const gotoBtn =
       entry.location
         ? `<button type="button" class="send-goto" data-location="${escapeAttr(entry.location)}" title="行へ移動">⌖</button>`
@@ -977,6 +975,14 @@ export function createSidePanel(
         </div>
       </div>
     `
+  }
+
+  function renderRepeatBadge(info: NonNullable<SendEntry['repeatInfo']>): string {
+    const where = `L${info.loopLine} の ${info.loopCommand} で繰り返して送ります。回数を解析では決められないので、1 回分だけ表示しています`
+    if (info.mayBeZero) {
+      return `<span class="badge send-loop" title="${where}。条件によっては 1 回も送りません">繰り返し（0 回のこともある）</span>`
+    }
+    return `<span class="badge send-loop" title="${where}">繰り返し（回数は実行時に決まる）</span>`
   }
 
   function renderDiagnostic(d: { severity: string; message: string; line: number; code?: string }): string {

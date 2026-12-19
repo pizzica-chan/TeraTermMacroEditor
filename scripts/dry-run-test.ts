@@ -1411,5 +1411,33 @@ console.log('\n=== 73. matchstr resolves statically when wait pattern is a known
   )
 }
 
+console.log('\n=== 74. do and loop with while / until conditions ===')
+{
+  // do と loop のどちらにも while ／ until の条件を書ける（公式マニュアルの do, loop）
+  const cases: Array<[string, string]> = [
+    [`i = 0\ndo while i < 2\nsend 'x'\ni = i + 1\nloop\nsend 'after'\nend`, 'x,x,after'],
+    [`i = 0\ndo until i = 2\nsend 'x'\ni = i + 1\nloop\nend`, 'x,x'],
+    [`i = 0\ndo\nsend 'x'\ni = i + 1\nloop until i = 3\nend`, 'x,x,x'],
+    [`do while 0\nsend 'x'\nloop\nsend 'after'\nend`, 'after'],
+  ]
+  for (const [source, expected] of cases) {
+    const state = await runDryRun({ source, dialogAdapter: createMockDialogAdapter([]) })
+    const sends = eventsOfKind(state.events, 'send').map((e) => e.payload)
+    const warnings = eventsOfKind(state.events, 'warning')
+    assert(sends.join(',') === expected && warnings.length === 0, `do / loop conditions: ${expected}`, { sends, warnings })
+  }
+}
+
+console.log('\n=== 75. continue in until still checks the condition ===')
+{
+  const state = await runDryRun({
+    source: `i = 0\nuntil i >= 2\ni = i + 1\nif i = 2 continue\nint2str s i\nsend s\nenduntil\nsend 'after'\nend`,
+    dialogAdapter: createMockDialogAdapter([]),
+  })
+  const sends = eventsOfKind(state.events, 'send').map((e) => e.payload)
+  const warnings = eventsOfKind(state.events, 'warning')
+  assert(sends.join(',') === '1,after' && warnings.length === 0, 'continue in until goes to the next check', { sends, warnings })
+}
+
 console.log(`\n=== DRY-RUN RESULT: ${passed} passed, ${failed} failed ===`)
 if (failed > 0) process.exit(1)

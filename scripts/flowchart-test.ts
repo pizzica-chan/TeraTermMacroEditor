@@ -525,5 +525,39 @@ console.log('\n=== 21. include terminator semantics ===')
   )
 }
 
+console.log('\n=== 21. do and loop with while / until conditions ===')
+{
+  // do に書いた条件はループに入る前に調べる（公式マニュアルの do, loop）
+  const headModel = buildFlowchart(`do while i < 3\nsend 'body'\nloop\nsend 'after'`, {
+    sourceId: 'main',
+    sourceName: 'main.ttl',
+  })
+  const doNode = headModel.nodes.find((node) => node.line === 1 && node.kind === 'loop')
+  const loopNode = headModel.nodes.find((node) => node.line === 3)
+  const after = headModel.nodes.find((node) => node.line === 4)
+  assert(
+    headModel.edges.some((edge) => edge.source === doNode?.id && edge.target === after?.id && edge.kind === 'false'),
+    'do while exits before the body when the condition is false',
+    headModel.edges,
+  )
+  assert(
+    headModel.edges.some((edge) => edge.source === loopNode?.id && edge.target === doNode?.id && edge.kind === 'loop'),
+    'loop returns to the do condition',
+    headModel.edges,
+  )
+
+  const tailModel = buildFlowchart(`do\nsend 'body'\nloop until done\nsend 'after'`, {
+    sourceId: 'main',
+    sourceName: 'main.ttl',
+  })
+  const tailLoop = tailModel.nodes.find((node) => node.line === 3)
+  const tailAfter = tailModel.nodes.find((node) => node.line === 4)
+  assert(
+    tailModel.edges.some((edge) => edge.source === tailLoop?.id && edge.target === tailAfter?.id),
+    'loop until has an exit edge',
+    tailModel.edges,
+  )
+}
+
 console.log(`\n=== FLOWCHART RESULT: ${passed} passed, ${failed} failed ===`)
 if (failed > 0) process.exit(1)

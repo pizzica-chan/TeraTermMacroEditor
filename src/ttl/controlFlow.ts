@@ -51,6 +51,51 @@ export function findBlockEnd(lines: string[], startIdx: number, open: string, cl
   return lines.length - 1
 }
 
+/**
+ * do ／ loop の行に書いた条件（`do while 式`、`loop until 式` など）。
+ * 公式マニュアルの do, loop: while は式が 0 以外のあいだ、until は式が 0 のあいだ繰り返す。
+ * do に書いた条件はループに入る前にも調べるので、1 回も実行しないことがある。
+ * loop に書いた条件は 1 回実行してから調べる
+ */
+export interface DoLoopCondition {
+  kind: 'while' | 'until'
+  /** 条件の式のトークン */
+  expr: Token[]
+}
+
+/**
+ * do または loop の行から条件を取り出す。条件が無ければ null。
+ * @param lineIdx 0-based 行インデックス
+ */
+export function parseDoLoopCondition(line: string, lineIdx: number): DoLoopCondition | null {
+  const tokens = tokenizeLine(line, lineIdx + 1)
+  return doLoopConditionFromTokens(tokens, tokens[0]?.kind === 'label' ? 1 : 0)
+}
+
+/**
+ * トークンに分けた do または loop の行から条件を取り出す。条件が無ければ null。
+ * @param keywordIndex do ／ loop のトークンの位置
+ */
+export function doLoopConditionFromTokens(tokens: Token[], keywordIndex: number): DoLoopCondition | null {
+  const keyword = tokens[keywordIndex + 1]
+  if (keyword?.kind !== 'identifier') return null
+  const kind = keyword.text.toLowerCase()
+  if (kind !== 'while' && kind !== 'until') return null
+  return { kind, expr: tokens.slice(keywordIndex + 2) }
+}
+
+/**
+ * do ／ loop の条件の真偽を、繰り返すかどうかに直す（until は逆になる）。
+ * 条件を決められないときは undefined
+ */
+export function doLoopConditionContinues(
+  condition: DoLoopCondition,
+  value: boolean | undefined,
+): boolean | undefined {
+  if (value === undefined) return undefined
+  return condition.kind === 'while' ? value : !value
+}
+
 /** 閉じキーワード → 開キーワード */
 const CLOSE_TO_OPEN: Readonly<Record<string, string>> = Object.fromEntries(
   BLOCK_PAIR_LIST.map(([open, close]) => [close, open]),

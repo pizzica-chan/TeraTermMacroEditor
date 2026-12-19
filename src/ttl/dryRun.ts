@@ -41,10 +41,13 @@ import { RESERVED, stripComments, tokenizeLine, unquoteString, parseTtlIntegerLi
 import {
   BLOCK_PAIRS,
   MAX_LOOP_ITERATIONS,
+  doLoopConditionContinues,
   evalBoolExpr as evalBoolExprShared,
   findBlockEnd,
   lineKeyword,
+  parseDoLoopCondition,
   type BoolExprScalar,
+  type DoLoopCondition,
 } from './controlFlow'
 import { evalTtlIntExprAt, parseForLoopRangeExprs, type TtlIntExprResolve } from './ttlExpression'
 import { formatGetdate, formatGettime } from './ttlDateTime'
@@ -223,24 +226,6 @@ type Env = MacroEnvironment
 /** Tera Term include ネスト上限（公式） */
 const MAX_INCLUDE_DEPTH = 9
 
-function isInfiniteDoLoop(line: string, lineIdx: number): boolean {
-  const tokens = tokenizeLine(line, lineIdx + 1)
-  let off = tokens[0]?.kind === 'label' ? 1 : 0
-  const loopPos = tokens.findIndex(
-    (t, i) => i >= off && t.kind === 'identifier' && t.text.toLowerCase() === 'loop',
-  )
-  if (loopPos < 0) return false
-  const whilePos = tokens.findIndex(
-    (t, i) => i > loopPos && t.kind === 'identifier' && t.text.toLowerCase() === 'while',
-  )
-  return whilePos < 0
-}
-
-function loopLineHasWhile(line: string, lineIdx: number): boolean {
-  return !isInfiniteDoLoop(line, lineIdx) && tokenizeLine(line, lineIdx + 1).some(
-    (t) => t.kind === 'identifier' && t.text.toLowerCase() === 'while',
-  )
-}
 const DIALOG_COMMANDS = new Set([
   'yesnobox',
   'messagebox',
@@ -1059,22 +1044,23 @@ export class DryRunSession {
     )
   }
 
-  private async resolveLoopWhileCondition(
-    loopLine: string,
-    lineIdx: number,
+  /** do ／ loop の行の条件を調べ、繰り返すなら true を返す（until は条件が偽のとき繰り返す） */
+  private async resolveDoLoopCondition(
+    condition: DoLoopCondition,
+    lineNum: number,
     env: Env,
     execOpts: ExecOptions,
   ): Promise<boolean | undefined> {
-    const lineNum = lineIdx + 1
-    const tokens = tokenizeLine(loopLine, lineNum)
-    let off = tokens[0]?.kind === 'label' ? 1 : 0
-    const whilePos = tokens.findIndex(
-      (t, i) => i > off && t.kind === 'identifier' && t.text.toLowerCase() === 'while',
+    const conditionText = condition.expr.map((t) => t.text).join(' ').trim() || '（条件）'
+    const value = await this.resolveDryRunBoolExprTokens(
+      condition.expr,
+      lineNum,
+      env,
+      condition.kind,
+      execOpts,
+      conditionText,
     )
-    if (whilePos < 0) return undefined
-    const condTokens = tokens.slice(whilePos + 1)
-    const conditionText = condTokens.map((t) => t.text).join(' ').trim() || '（条件）'
-    return this.resolveDryRunBoolExprTokens(condTokens, lineNum, env, 'while', execOpts, conditionText)
+    return doLoopConditionContinues(condition, value)
   }
 
   private async processSingleLineIf(
@@ -2120,10 +2106,16 @@ export class DryRunSession {
     if (cmd === 'do') {
       const endIdx = findBlockEnd(lines, lineIdx, 'do', 'loop')
       const loopLine = lines[endIdx]!
+      const head = parseDoLoopCondition(line, lineIdx)
+      const tail = lineKeyword(loopLine, endIdx) === 'loop' ? parseDoLoopCondition(loopLine, endIdx) : null
+      const infinite = !head && !tail
       let iterations = 0
-      const infinite = isInfiniteDoLoop(loopLine, endIdx)
-      const hasWhile = loopLineHasWhile(loopLine, endIdx)
       while (!this.stopped) {
+        if (head) {
+          const repeat = await this.resolveDoLoopCondition(head, lineNum, env, execOpts)
+          if (repeat === undefined && this.stopped) return { nextIdx: endIdx, stopAll: true }
+          if (repeat !== true) break
+        }
         if (++iterations > MAX_LOOP_ITERATIONS) {
           this.pushEvent({
             kind: 'warning',
@@ -2135,13 +2127,14 @@ export class DryRunSession {
           })
           break
         }
+        // do ～ loop の中の break ／ continue は誤りとして扱う（ループ制御を渡さない）
         const run = await this.processBlock(env, lines, lineIdx + 1, endIdx - 1, { ...execOpts, loopControl: undefined })
         if (run === 'stopAll') return { nextIdx: endIdx, stopAll: true }
         if (run === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
-        if (hasWhile) {
-          const whileCond = await this.resolveLoopWhileCondition(loopLine, endIdx, env, execOpts)
-          if (whileCond === undefined && this.stopped) return { nextIdx: endIdx, stopAll: true }
-          if (whileCond !== true) break
+        if (tail) {
+          const repeat = await this.resolveDoLoopCondition(tail, endIdx + 1, env, execOpts)
+          if (repeat === undefined && this.stopped) return { nextIdx: endIdx, stopAll: true }
+          if (repeat !== true) break
         }
       }
       return { nextIdx: endIdx }
@@ -2166,7 +2159,7 @@ export class DryRunSession {
         if (action === 'stopAll') return { nextIdx: endIdx, stopAll: true }
         if (action === 'stopInclude') return { nextIdx: endIdx, stopInclude: true }
         if (action === 'break') break
-        if (action === 'continue') continue
+        // continue でも until の条件を調べてから次の回へ進む
         const cond = await this.resolveDryRunCondition(line, lineIdx, lineNum, env, 'until', execOpts)
         if (cond === undefined && this.stopped) return { nextIdx: endIdx, stopAll: true }
         if (cond === true) break

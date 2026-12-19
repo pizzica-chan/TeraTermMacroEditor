@@ -30,6 +30,24 @@ interface StaticCase {
 
 const CASES: StaticCase[] = [
   {
+    name: 'do while result 内 end / loop 以降は到達可能（do の条件は入る前に調べる）',
+    source: `yesnobox '' ''\ndo while result\n end\nloop\nsendln 'after'`,
+    mustBeReachable: [5],
+    mustSend: ['after'],
+  },
+  {
+    name: 'do until 0 内 end / loop 以降は到達不能',
+    source: `do until 0\n end\nloop\nsendln 'after'`,
+    mustBeUnreachable: [4],
+    mustNotSend: ['after'],
+  },
+  {
+    name: 'while result 内 end / endwhile 以降の送信データを残す',
+    source: `yesnobox '' ''\nwhile result\n end\nendwhile\nsendln 'after'`,
+    mustBeReachable: [5],
+    mustSend: ['after'],
+  },
+  {
     name: 'if result=0 then end / endif 以降は到達可能',
     source: `if result = 0 then\n end\nendif\naaa = 0`,
     mustBeReachable: [4],

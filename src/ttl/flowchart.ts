@@ -18,6 +18,7 @@ import {
   resolveJumpLabelName,
 } from './subroutine'
 import { stripComments, tokenizeLine, unquoteString, type Token } from './tokenize'
+import { doLoopConditionFromTokens, type DoLoopCondition } from './controlFlow'
 
 export type FlowchartNodeKind =
   | 'entry'
@@ -260,6 +261,10 @@ function findIfSiblings(statements: Statement[], startIndex: number, endIndex: n
   return siblings
 }
 
+function doLoopConditionOf(statement: Statement): DoLoopCondition | null {
+  return doLoopConditionFromTokens(statement.tokens, statement.offset)
+}
+
 function isSingleLineIf(statement: Statement): boolean {
   if (statement.cmd !== 'if') return false
   return (
@@ -426,6 +431,18 @@ function buildFileGraph(
       ifRanges.push({ start: index, end, siblings: findIfSiblings(statements, index, end) })
     }
   }
+  /**
+   * break ／ continue の行き先。break はいちばん内側のループの次、continue はループの先頭。
+   * 公式マニュアルの break ／ continue は for と while のループについて書いていて、
+   * このエディタは do ～ loop の中の break ／ continue を誤りとして扱う（ドライランと同じ）
+   */
+  const loopJumpTarget = (index: number, cmd: string): string | undefined => {
+    const loop = [...loopRanges]
+      .reverse()
+      .find((range) => range.cmd !== 'do' && range.start < index && index < range.end)
+    if (!loop) return effectiveGlobalExitId
+    return cmd === 'break' ? nodeAfterStatement(loop.end) : nodeForStatement(loop.start)
+  }
 
   const afterIfBlock = (endIndex: number): string => {
     let effectiveEnd = endIndex
@@ -497,20 +514,7 @@ function buildFileGraph(
         const target = labelTarget(statement.tokens[(tail ?? 0) + 1])
         addEdge(edges, nodeId, target, tailCmd === 'call' ? 'call' : 'jump', '真')
       } else if (tailCmd === 'break' || tailCmd === 'continue') {
-        const loop = [...loopRanges]
-          .reverse()
-          .find((range) => range.cmd !== 'do' && range.start < index && index < range.end)
-        addEdge(
-          edges,
-          nodeId,
-          loop
-            ? tailCmd === 'break'
-              ? nodeAfterStatement(loop.end)
-              : nodeForStatement(loop.start)
-            : effectiveGlobalExitId,
-          tailCmd === 'continue' ? 'loop' : 'false',
-          tailCmd,
-        )
+        addEdge(edges, nodeId, loopJumpTarget(index, tailCmd), tailCmd === 'continue' ? 'loop' : 'false', tailCmd)
       } else if (tailCmd === 'end') {
         addEdge(edges, nodeId, effectiveGlobalExitId, 'true', tailCmd)
       } else if (tailCmd === 'exit') {
@@ -567,18 +571,24 @@ function buildFileGraph(
           addEdge(edges, closeNode, nodeId, 'loop', '条件判定')
         }
       } else if (statement.cmd === 'do') {
+        // do と loop のどちらにも while ／ until の条件を書ける（公式マニュアルの do, loop）
+        const head = doLoopConditionOf(statement)
+        const tail = doLoopConditionOf(statements[end]!)
         removeOutgoing(edges, nodeId)
-        addEdge(edges, nodeId, bodyStart, 'flow', '実行')
+        if (head) {
+          addEdge(edges, nodeId, bodyStart, 'true', head.kind === 'while' ? '真: 実行' : '偽: 実行')
+          addEdge(edges, nodeId, after, 'false', head.kind === 'while' ? '偽: 終了' : '真: 終了')
+        } else {
+          addEdge(edges, nodeId, bodyStart, 'flow', '実行')
+        }
         if (closeNode) {
           removeOutgoing(edges, closeNode)
-          const hasWhile = statements[end]!.tokens.some(
-            (token, tokenIndex) =>
-              tokenIndex > statements[end]!.offset &&
-              token.kind === 'identifier' &&
-              token.text.toLowerCase() === 'while',
-          )
-          addEdge(edges, closeNode, nodeId, 'loop', hasWhile ? '真: 反復' : '反復')
-          if (hasWhile) addEdge(edges, closeNode, after, 'false', '偽: 終了')
+          if (tail) {
+            addEdge(edges, closeNode, nodeId, 'loop', tail.kind === 'while' ? '真: 反復' : '偽: 反復')
+            addEdge(edges, closeNode, after, 'false', tail.kind === 'while' ? '偽: 終了' : '真: 終了')
+          } else {
+            addEdge(edges, closeNode, nodeId, 'loop', '反復')
+          }
         }
       } else {
         removeOutgoing(edges, nodeId)
@@ -593,18 +603,11 @@ function buildFileGraph(
     }
 
     if (statement.cmd === 'break' || statement.cmd === 'continue') {
-      const loop = [...loopRanges]
-        .reverse()
-        .find((range) => range.cmd !== 'do' && range.start < index && index < range.end)
       removeOutgoing(edges, nodeId)
       addEdge(
         edges,
         nodeId,
-        loop
-          ? statement.cmd === 'break'
-            ? nodeAfterStatement(loop.end)
-            : nodeForStatement(loop.start)
-          : effectiveGlobalExitId,
+        loopJumpTarget(index, statement.cmd),
         statement.cmd === 'break' ? 'false' : 'loop',
         statement.cmd,
       )

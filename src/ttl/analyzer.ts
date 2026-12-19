@@ -46,7 +46,9 @@ import {
 } from './tokenize'
 import {
   BLOCK_PAIR_LIST,
+  doLoopConditionContinues,
   evalGuaranteedLiteralCondition,
+  parseDoLoopCondition,
 } from './controlFlow'
 import { evalTtlIntExprAt } from './ttlExpression'
 import {
@@ -1082,6 +1084,13 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
         }
         enterBlockScope(ctx)
         let guaranteedEntry = open === 'do' || open === 'until'
+        if (open === 'do') {
+          // do に書いた条件はループに入る前にも調べるので、1 回も実行しないことがある（公式マニュアルの do, loop）
+          const head = parseDoLoopCondition(line, lineNum - 1)
+          if (head) {
+            guaranteedEntry = doLoopConditionContinues(head, evalGuaranteedLiteralCondition(head.expr)) === true
+          }
+        }
         if (open === 'if' || open === 'while') {
           const thenIdx = tokens.findIndex(
             (token, index) =>
