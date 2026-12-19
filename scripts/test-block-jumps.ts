@@ -73,4 +73,19 @@ assert.deepEqual(gotoWarnings(`for i 1 3\n  if i = 2 then goto out\nnext\n:out\n
 assert.deepEqual(gotoWarnings(`while 1\n  :top\n  if result goto top\n  break\nendwhile\n`), [])
 assert.deepEqual(gotoWarnings(CASES[3]!.source), [])
 
+// end の後ろのサブルーチンは、call で実行するので「到達しません」と出さない（以前は出していた）
+function unreachableLines(source: string): number[] {
+  return analyzeTTL(source).diagnostics.filter((d) => d.message.includes('到達しません')).map((d) => d.line)
+}
+assert.deepEqual(unreachableLines(`call sub\nend\n:sub\nsendln 'x'\nreturn\n`), [])
+assert.deepEqual(unreachableLines(CASES[1]!.source), [])
+assert.deepEqual(unreachableLines(`call sub\nend\nsendln 'dead'\n:sub\nsendln 'x'\nreturn\nsendln 'dead2'\n`), [3, 7])
+// どこからも呼ばないラベルは、end の後ろなら到達しない
+assert.deepEqual(unreachableLines(`end\n:orphan\nsendln 'x'\n`), [2, 3])
+// 単行 if の call も call として数える（return の警告を出さない）
+assert.ok(
+  !analyzeTTL(CASES[2]!.source).diagnostics.some((d) => d.message.includes('call がありません')),
+  'single-line if call counts as call',
+)
+
 console.log('block-jumps: ok')

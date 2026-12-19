@@ -70,14 +70,45 @@ export function resolveJumpLabelName(
   return direct
 }
 
-export function sourceContainsCall(source: string | string[]): boolean {
+/** goto ／ call の参照（行頭のコマンドと、単行 if の後ろのコマンド） */
+export interface JumpReferences {
+  /** 参照されているラベル名（先頭の ':' を除き小文字） */
+  labels: Set<string>
+  hasCall: boolean
+  /** 定義の無い名前（文字列変数など、実行時に決まるラベル）へのジャンプがある */
+  hasUnknownTarget: boolean
+}
+
+export function collectJumpReferences(source: string | string[]): JumpReferences {
   const lines = Array.isArray(source) ? source : stripComments(source)
+  const defined = new Set<string>()
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const tokens = tokenizeLine(lines[lineIdx]!, lineIdx + 1)
-    let offset = 0
-    if (tokens[0]?.kind === 'label') offset = 1
-    const cmd = tokens[offset]
-    if (cmd?.kind === 'identifier' && cmd.text.toLowerCase() === 'call') return true
+    if (tokens[0]?.kind === 'label') defined.add(normalizeLabelName(tokens[0].text))
   }
-  return false
+  const refs: JumpReferences = { labels: new Set(), hasCall: false, hasUnknownTarget: false }
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const tokens = tokenizeLine(lines[lineIdx]!, lineIdx + 1)
+    const offset = tokens[0]?.kind === 'label' ? 1 : 0
+    let cmdIndex: number | null = offset
+    const first = tokens[offset]
+    if (first?.kind === 'identifier' && first.text.toLowerCase() === 'if') {
+      cmdIndex = findIfThenTailStart(tokens, offset)?.tailStart ?? findSingleLineIfTailStart(tokens, offset)
+    }
+    if (cmdIndex === null) continue
+    const cmdToken = tokens[cmdIndex]
+    if (cmdToken?.kind !== 'identifier') continue
+    const cmd = cmdToken.text.toLowerCase()
+    if (cmd !== 'goto' && cmd !== 'call') continue
+    if (cmd === 'call') refs.hasCall = true
+    const name = labelNameFromToken(tokens[cmdIndex + 1])
+    const normalized = name ? normalizeLabelName(name) : null
+    if (normalized && defined.has(normalized)) refs.labels.add(normalized)
+    else refs.hasUnknownTarget = true
+  }
+  return refs
+}
+
+export function sourceContainsCall(source: string | string[]): boolean {
+  return collectJumpReferences(source).hasCall
 }

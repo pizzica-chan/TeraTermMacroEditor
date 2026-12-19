@@ -66,6 +66,7 @@ import {
   hasThenKeyword,
   MAX_LABEL_COUNT,
   sourceContainsCall,
+  collectJumpReferences,
 } from './subroutine'
 
 export type VarType = 'integer' | 'string' | 'array' | 'unknown'
@@ -292,6 +293,14 @@ function markFallthroughDead(ctx: AnalysisContext): void {
   } else {
     ctx.topLevelFallthroughDead = true
   }
+}
+
+/** goto ／ call の行き先のラベル: そこから先は、ジャンプで実行が続く */
+function markJumpTargetReachable(ctx: AnalysisContext): void {
+  ctx.fileUnreachable = false
+  const depth = ctx.blockUnreachableStack.length
+  if (depth > 0) ctx.blockUnreachableStack[depth - 1] = false
+  clearFallthroughDead(ctx)
 }
 
 function clearFallthroughDead(ctx: AnalysisContext): void {
@@ -953,10 +962,19 @@ function pushDiagnostic(ctx: AnalysisContext, diag: Diagnostic): void {
 }
 
 function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopOpts): LineLoopResult {
+  const jumpRefs = collectJumpReferences(lines)
   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
     const lineNum = lineIdx + 1
     const line = lines[lineIdx]!
     const tokens = tokenizeLine(line, lineNum)
+
+    // goto ／ call の行き先のラベルからは、end ／ exit ／ goto の後でも実行が続く（サブルーチンなど）
+    if (
+      tokens[0]?.kind === 'label'
+      && (jumpRefs.hasUnknownTarget || jumpRefs.labels.has(normalizeLabelName(tokens[0].text)))
+    ) {
+      markJumpTargetReachable(ctx)
+    }
 
     if (isLineUnreachable(ctx) && line.trim().length > 0 && shouldWarnDeadCode(tokens)) {
       warnDeadCode(ctx, lineNum)
