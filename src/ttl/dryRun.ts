@@ -963,8 +963,11 @@ export class DryRunSession {
     const resolved = evalBoolExpr(condTokens, env, evalResolvableDryRunConditionToken)
     if (resolved !== undefined) return resolved
 
+    // ループの条件（while ／ until と、do ／ loop の行の条件）は回ごとに尋ねる。
+    // 答えを覚えると、一度「真」と答えたループを抜けられず、ステップの上限まで回ってしまう
+    const remember = cmd !== 'while' && cmd !== 'until'
     const key = dryRunBranchAssumptionKey(lineNum, execOpts.locationPrefix)
-    const cached = execOpts.dryRunBranchAssumptions?.get(key)
+    const cached = remember ? execOpts.dryRunBranchAssumptions?.get(key) : undefined
     if (cached !== undefined) return cached
 
     const location = formatLocation(lineNum, execOpts.locationPrefix)
@@ -992,10 +995,12 @@ export class DryRunSession {
       return undefined
     }
 
-    if (!execOpts.dryRunBranchAssumptions) {
-      execOpts.dryRunBranchAssumptions = new Map()
+    if (remember) {
+      if (!execOpts.dryRunBranchAssumptions) {
+        execOpts.dryRunBranchAssumptions = new Map()
+      }
+      execOpts.dryRunBranchAssumptions.set(key, choice)
     }
-    execOpts.dryRunBranchAssumptions.set(key, choice)
 
     this.pushEvent({
       kind: 'flow',

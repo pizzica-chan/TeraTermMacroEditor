@@ -1439,5 +1439,27 @@ console.log('\n=== 75. continue in until still checks the condition ===')
   assert(sends.join(',') === '1,after' && warnings.length === 0, 'continue in until goes to the next check', { sends, warnings })
 }
 
+console.log('\n=== 76. loop conditions are asked on every iteration ===')
+{
+  // 一度「真」と答えたループの条件を覚えると、ループを抜けられずステップの上限まで回っていた
+  const cases: Array<[string, string]> = [
+    [`while result <> 0\nsend 'x'\nendwhile\nsend 'after'\nend`, 'x,x,after'],
+    [`do\nsend 'x'\nloop while result <> 0\nsend 'after'\nend`, 'x,x,x,after'],
+  ]
+  for (const [source, expected] of cases) {
+    const answers = [true, true, false]
+    let calls = 0
+    const adapter: DryRunDialogAdapter = {
+      ...createMockDialogAdapter([]),
+      async branchAssumption() {
+        return answers[calls++] ?? false
+      },
+    }
+    const state = await runDryRun({ source, dialogAdapter: adapter })
+    const sends = eventsOfKind(state.events, 'send').map((e) => e.payload)
+    assert(sends.join(',') === expected && calls === 3, `loop condition asked each time: ${expected}`, { sends, calls })
+  }
+}
+
 console.log(`\n=== DRY-RUN RESULT: ${passed} passed, ${failed} failed ===`)
 if (failed > 0) process.exit(1)
