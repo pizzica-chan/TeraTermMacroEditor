@@ -1461,5 +1461,23 @@ console.log('\n=== 76. loop conditions are asked on every iteration ===')
   }
 }
 
+console.log('\n=== 77. if answers are remembered per line, also inside loops ===')
+{
+  // 以前は、それより前に未確定の if があったかどうかで、ループの中の if を回ごとに尋ねるかが変わっていた
+  for (const prefix of ['', `if result <> 0\nsend 'pre'\nendif\n`]) {
+    let calls = 0
+    const adapter: DryRunDialogAdapter = {
+      ...createMockDialogAdapter([]),
+      async branchAssumption() {
+        calls++
+        return true
+      },
+    }
+    await runDryRun({ source: `${prefix}for i 1 3\nif result <> 0\nsend 'hit'\nendif\nnext\nend`, dialogAdapter: adapter })
+    const expected = prefix ? 2 : 1
+    assert(calls === expected, `if in for asked once per line (prefix: ${prefix !== ''})`, calls)
+  }
+}
+
 console.log(`\n=== DRY-RUN RESULT: ${passed} passed, ${failed} failed ===`)
 if (failed > 0) process.exit(1)

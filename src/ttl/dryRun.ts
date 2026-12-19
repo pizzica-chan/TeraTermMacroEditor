@@ -999,12 +999,7 @@ export class DryRunSession {
       return undefined
     }
 
-    if (remember) {
-      if (!execOpts.dryRunBranchAssumptions) {
-        execOpts.dryRunBranchAssumptions = new Map()
-      }
-      execOpts.dryRunBranchAssumptions.set(key, choice)
-    }
+    if (remember) execOpts.dryRunBranchAssumptions?.set(key, choice)
 
     this.pushEvent({
       kind: 'flow',
@@ -1159,6 +1154,8 @@ export class DryRunSession {
       includeStack: [],
       includeTabStack: [],
       callStack: [],
+      // if の答えはドライランのあいだ行ごとに覚える。ループの中の if でも同じ（初めから作っておき、写した opts と共有する）
+      dryRunBranchAssumptions: new Map(),
     }
 
     let lineIdx = 0
