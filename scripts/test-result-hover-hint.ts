@@ -274,7 +274,8 @@ x = 0
 if result = 0 then
   x = 99
 endif
-sendln x
+int2str s x
+sendln s
 `
   const ev2 = evaluateTTL(src2)
   assert.equal(ev2.sendEntries[0]?.payload, '0', `then assign must not leak: ${ev2.sendEntries[0]?.payload}`)

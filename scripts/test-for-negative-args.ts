@@ -23,7 +23,8 @@ function forErrors(src: string): string[] {
 // 罠: for i 5 -1 → 引数不足エラー、誤展開しない
 {
   const src = `for i 5 -1
-sendln i
+int2str s i
+sendln s
 next
 `
   const toks = tokenizeLine('for i 5 -1', 1)
@@ -43,7 +44,8 @@ next
 // 回避策1: 0-1
 {
   const src = `for i 5 0-1
-sendln i
+int2str s i
+sendln s
 next
 `
   assert.equal(countCommandArgs('for', tokenizeLine('for i 5 0-1', 1)), 3)
@@ -54,7 +56,8 @@ next
 // 回避策2: (-1)
 {
   const src = `for i 5 (-1)
-sendln i
+int2str s i
+sendln s
 next
 `
   assert.equal(payloads(src), '5,4,3,2,1,0,-1')
@@ -65,7 +68,8 @@ next
 {
   const src = `A = -1
 for i 5 A
-sendln i
+int2str s i
+sendln s
 next
 `
   assert.equal(payloads(src), '5,4,3,2,1,0,-1')
@@ -75,7 +79,8 @@ next
 // 単項負の開始は従来どおり OK（付録の罠とは別）
 {
   const src = `for i -1 1
-sendln i
+int2str s i
+sendln s
 next
 `
   assert.equal(payloads(src), '-1,0,1')

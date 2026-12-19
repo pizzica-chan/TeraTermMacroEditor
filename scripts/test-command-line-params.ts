@@ -57,7 +57,7 @@ assert.equal(
   assert.equal(snap.param1to9[1], 'user1')
   assert.equal(snap.params.get(0), 'TTPMACRO.EXE "" user1')
 
-  const ev = evaluateTTL(`send param1\nsend paramcnt\nsend params[2]`, {
+  const ev = evaluateTTL(`send param1\nint2str s paramcnt\nsend s\nsend params[2]`, {
     macroArgv: ['', 'user1'],
   })
   assert.equal(ev.sendEntries[0]?.payload, '')
@@ -112,7 +112,7 @@ assert.equal(
 
 // ── evaluateTTL 統合（既存 smoke 相当） ──
 {
-  const ev = evaluateTTL(`send param1\nsend param2\nsend paramcnt\nsend params[0]\nsend params[2]`, {
+  const ev = evaluateTTL(`send param1\nsend param2\nint2str s paramcnt\nsend s\nsend params[0]\nsend params[2]`, {
     macroArgv: ['script.ttl', 'user1', 'user2'],
   })
   assert.equal(ev.sendEntries[0]?.payload, 'script.ttl')

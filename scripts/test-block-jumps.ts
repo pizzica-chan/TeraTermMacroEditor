@@ -18,12 +18,12 @@ const CASES: Array<{ name: string; source: string; sends: string[] }> = [
   },
   {
     name: 'for の中の call',
-    source: `for i 1 2\n  call sub\nnext\nsendln 'main'\nend\n:sub\nsendln 'sub' i\nreturn\n`,
+    source: `for i 1 2\n  call sub\nnext\nsendln 'main'\nend\n:sub\nint2str s i\nsendln 'sub' s\nreturn\n`,
     sends: ['sub1', 'sub2', 'main'],
   },
   {
     name: '単行 if の call（for の中）',
-    source: `for i 1 2\n  if i = 2 call sub\nnext\nend\n:sub\nsendln 'sub' i\nreturn\n`,
+    source: `for i 1 2\n  if i = 2 call sub\nnext\nend\n:sub\nint2str s i\nsendln 'sub' s\nreturn\n`,
     sends: ['sub2'],
   },
   {

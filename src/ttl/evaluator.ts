@@ -126,6 +126,8 @@ export interface SendEntry {
   payload: string
   unresolved: boolean
   addsNewline: boolean
+  /** 文字コードとして送った整数の変数（数字を送るなら int2str で文字列にする） */
+  intVariables?: string[]
   /** for ループ展開時の反復情報 */
   loopInfo?: {
     variable: string
@@ -268,7 +270,9 @@ function appendScalarToPayload(
       unresolved.flag = true
       return
     }
-    parts.push(String(scalar.value))
+    // 公式マニュアルの send: 整数はいちばん下のバイト（0～255）を文字コードとして、その文字を送る。
+    // sendln ／ sendtext ／ sendbinary なども同じ。数字を送るには int2str などで文字列にする
+    parts.push(String.fromCharCode(scalar.value & 0xff))
   }
 }
 
@@ -1326,10 +1330,11 @@ export function collectSendPayload(
   tokens: Token[],
   start: number,
   env: Env,
-): { payload: string; rawArgs: string; unresolved: boolean; sensitive: boolean } {
+): { payload: string; rawArgs: string; unresolved: boolean; sensitive: boolean; intVariables: string[] } {
   const parts: string[] = []
   const raw: string[] = []
   const unresolved = { flag: false }
+  const intVariables: string[] = []
   let sensitive = false
 
   let i = start
@@ -1345,11 +1350,20 @@ export function collectSendPayload(
     if (!operand) break
     raw.push(...operand.rawParts)
     if (operand.scalar?.kind === 'str' && operand.scalar.sensitive) sensitive = true
+    // 整数の変数は文字コードとして送るので、数字を送るつもりで書いた行に気づけるよう名前を残す
+    if (
+      tokens[i]?.kind === 'identifier'
+      && operand.scalar?.kind === 'int'
+      && !operand.scalar.hint
+      && operand.scalar.origin !== 'dialog-result'
+    ) {
+      intVariables.push(operand.label)
+    }
     appendScalarToPayload(operand.scalar, parts, unresolved, `〈未定義: ${operand.label}〉`)
     i = operand.next
   }
 
-  return { payload: parts.join(''), rawArgs: raw.join(' '), unresolved: unresolved.flag, sensitive }
+  return { payload: parts.join(''), rawArgs: raw.join(' '), unresolved: unresolved.flag, sensitive, intVariables }
 }
 
 function recordSend(
@@ -1362,7 +1376,7 @@ function recordSend(
 ): void {
   if (!opts.sendEntries) return
   const argStart = sendDataTokenStart(command, commandTokenOffset)
-  const { payload, rawArgs, unresolved } = collectSendPayload(tokens, argStart, env)
+  const { payload, rawArgs, unresolved, intVariables } = collectSendPayload(tokens, argStart, env)
   const lf = opts.loopFrame
   opts.sendEntries.push({
     line: lineNum,
@@ -1372,6 +1386,7 @@ function recordSend(
     payload,
     unresolved,
     addsNewline: sendAddsNewline(command),
+    intVariables: intVariables.length > 0 ? intVariables : undefined,
     loopInfo: lf
       ? { variable: lf.variable, value: lf.value, index: lf.index, total: lf.total }
       : undefined,

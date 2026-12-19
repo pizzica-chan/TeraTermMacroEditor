@@ -954,6 +954,9 @@ export function createSidePanel(
       ? `<span class="badge send-loop" title="for ${escapeAttr(entry.loopInfo.variable)} ループ展開">${escapeHtml(entry.loopInfo.variable)}=${entry.loopInfo.value} (${entry.loopInfo.index}/${entry.loopInfo.total})</span>`
       : ''
     const repeatBadge = entry.repeatInfo ? renderRepeatBadge(entry.repeatInfo) : ''
+    const intBadge = entry.intVariables
+      ? `<span class="badge unused" title="${escapeAttr(`整数の変数 ${entry.intVariables.join('、')} の値を文字コードとして、その文字を送ります（公式マニュアルの send）。数字として送るには int2str で文字列にします`)}">整数を文字コードで送る</span>`
+      : ''
     const gotoBtn =
       entry.location
         ? `<button type="button" class="send-goto" data-location="${escapeAttr(entry.location)}" title="行へ移動">⌖</button>`
@@ -971,7 +974,7 @@ export function createSidePanel(
         </div>
         <div class="send-payload"${payloadTitle}>${payloadHtml}${entry.addsNewline ? '<span class="send-nl-mark">↵</span>' : ''}</div>
         <div class="send-meta">
-          ${newlineBadge}${unresolved}
+          ${newlineBadge}${unresolved}${intBadge}
         </div>
       </div>
     `

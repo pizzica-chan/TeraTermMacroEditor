@@ -96,7 +96,8 @@ console.log('\n=== formats.html: evaluator / dry-run ===')
     dialogAdapter: createMockDialogAdapter([]),
   })
   const sends = state.events.filter((e) => e.kind === 'send').map((e) => e.payload)
-  assert(sends[0] === String(0x10f), 'dry-run $10F send', sends)
+  // 公式マニュアルの send: 整数はいちばん下のバイトを文字コードとして送る（$10F → $0F）
+  assert(sends[0] === String.fromCharCode(0x0f), 'dry-run $10F send', sends)
   assert(sends[1] === 'A', 'dry-run #$41 send', sends)
 }
 

@@ -130,8 +130,8 @@ assert.deepEqual(
 
 // continue は次の回へ進む（以前はループ全体を終えていた）
 assert.deepEqual(
-  summary(sends(`for i 1 3\n  if i = 2 then\n    continue\n  endif\n  sendln 'x' i\nnext\nsendln 'after'\n`)),
-  ['L5 x1', 'L5 x3', 'L7 after'],
+  summary(sends(`for i 1 3\n  if i = 2 then\n    continue\n  endif\n  int2str s i\n  sendln 'x' s\nnext\nsendln 'after'\n`)),
+  ['L6 x1', 'L6 x3', 'L8 after'],
 )
 assert.deepEqual(
   summary(sends(`i = 0\nwhile i < 3\n  i = i + 1\n  if i = 2 continue\n  int2str s i\n  sendln s\nendwhile\n`)),

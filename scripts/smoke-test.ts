@@ -217,7 +217,7 @@ assert(strscanEval.sendEntries[0]?.payload === 'hit', 'strscan sets result posit
 const strlenEval = evaluateTTL(`strlen 'abc'\nif result = 3 then\nsend 'len'\nendif\nend`)
 assert(strlenEval.sendEntries[0]?.payload === 'len', 'strlen sets byte length in result')
 
-const str2intOk = evaluateTTL(`str2int val '123'\nif result = 1 then\nsend val\nendif\nend`)
+const str2intOk = evaluateTTL(`str2int val '123'\nif result = 1 then\nint2str s val\nsend s\nendif\nend`)
 assert(str2intOk.sendEntries[0]?.payload === '123', 'str2int success sets result=1')
 
 const str2intNg = evaluateTTL(`str2int val 'abc'\nif result = 0 then\nsend 'fail'\nendif\nend`)
@@ -378,8 +378,16 @@ assert(
   undefinedGotoEval.sendEntries,
 )
 
+// 公式マニュアルの send: 整数は文字コードとして、その文字を送る
+assert(evaluateTTL(`send 65 66 $43`).sendEntries[0]?.payload === 'ABC', 'send integer sends the character of the code')
+assert(evaluateTTL(`n = 321\nsendln 'x' n`).sendEntries[0]?.payload === 'x' + String.fromCharCode(321 & 0xff), 'send integer uses the lowest byte')
+assert(
+  JSON.stringify(evaluateTTL(`n = 1\nsendln 'x' n 65`).sendEntries[0]?.intVariables) === '["n"]',
+  'integer variables sent as character codes are recorded (literals are not)',
+)
+
 console.log('\n=== 9. CLI macro arguments ===')
-const cliEval = evaluateTTL(`send param1\nsend param2\nsend paramcnt`, {
+const cliEval = evaluateTTL(`send param1\nsend param2\nint2str s paramcnt\nsend s`, {
   macroArgv: ['script.ttl', 'user1', 'user2'],
 })
 assert(cliEval.sendEntries[0]?.payload === 'script.ttl', 'param1 = argv[0]', cliEval.sendEntries[0]?.payload)

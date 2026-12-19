@@ -62,7 +62,7 @@ assert(
 )
 
 console.log('\n=== C. for / if / while 評価 ===')
-const forEval = evaluateTTL(`for i 0 1\n  send i\nnext`)
+const forEval = evaluateTTL(`for i 0 1\n  int2str s i\n  send s\nnext`)
 assert(forEval.sendEntries.length === 2, 'for loop unrolls 2 sends')
 assert(forEval.sendEntries[0]?.payload === '0' && forEval.sendEntries[1]?.payload === '1', 'for loop payloads')
 
@@ -124,14 +124,14 @@ console.log('\n=== I. evaluator 制御フロー整合 ===')
 const whileFalse = evaluateTTL(`while 0\nsend 'wrong'\nendwhile\nend`)
 assert(whileFalse.sendEntries.length === 0, 'while false skips body', whileFalse.sendEntries)
 
-const whileRepeat = evaluateTTL(`i = 0\nwhile i < 3\ni = i + 1\nsend i\nendwhile\nend`)
+const whileRepeat = evaluateTTL(`i = 0\nwhile i < 3\ni = i + 1\nint2str s i\nsend s\nendwhile\nend`)
 assert(
   whileRepeat.sendEntries.map((entry) => entry.payload).join(',') === '1,2,3',
   'while repeats while condition is true',
   whileRepeat.sendEntries,
 )
 
-const untilRepeat = evaluateTTL(`i = 0\nuntil i = 2\ni = i + 1\nsend i\nenduntil\nend`)
+const untilRepeat = evaluateTTL(`i = 0\nuntil i = 2\ni = i + 1\nint2str s i\nsend s\nenduntil\nend`)
 assert(
   untilRepeat.sendEntries.map((entry) => entry.payload).join(',') === '1,2',
   'until runs body before condition',
@@ -349,7 +349,7 @@ const includeValueResolver: IncludeResolver = {
   ...includeResolver,
   resolve: (path) => (path === 'values.ttl' ? `included_value = 42` : null),
 }
-const includeValueSource = `include 'values.ttl'\nsend included_value`
+const includeValueSource = `include 'values.ttl'\nint2str s included_value\nsend s`
 const includeValueEval = evaluateTTL(includeValueSource, { includeResolver: includeValueResolver })
 assert(
   includeValueEval.sendEntries[0]?.payload === '42',
@@ -357,9 +357,9 @@ assert(
   includeValueEval.sendEntries,
 )
 assert(
-  includeValueEval.getHoverAt(2, 6)?.info.display === '42',
+  includeValueEval.getHoverAt(2, 12)?.info.display === '42',
   'value assigned in include is available to parent hover',
-  includeValueEval.getHoverAt(2, 6),
+  includeValueEval.getHoverAt(2, 12),
 )
 
 const dynamicIncludeValueResolver: IncludeResolver = {
