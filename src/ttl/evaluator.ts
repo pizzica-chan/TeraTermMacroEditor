@@ -137,13 +137,15 @@ export interface SendEntry {
     total: number
   }
   /**
-   * 回数を解析で決められないループ（while / until / do）の中で送る行。
-   * 1 回目の分だけを送信データに残し、この印を付ける
+   * 回数を解析で決められないループ（while / until / do と、回数の決まらない for）と、
+   * 回数が多すぎて展開しない for の中で送る行。1 回目の分だけを送信データに残し、この印を付ける
    */
   repeatInfo?: {
     /** ループを始める行（1-based） */
     loopLine: number
-    loopCommand: 'while' | 'until' | 'do'
+    loopCommand: 'while' | 'until' | 'do' | 'for'
+    /** 回数が決まっているが、多すぎて展開しない for の回数 */
+    count?: number
     /**
      * ループの条件を解析で決められず、1 回も送らないことがある。
      * 1 回目の条件を決められなかったときと、入れ子でその内側にあるとき
@@ -154,7 +156,7 @@ export interface SendEntry {
 
 type Env = Map<string, RuntimeValue>
 
-type RepeatLoopCommand = 'while' | 'until' | 'do'
+type RepeatLoopCommand = 'while' | 'until' | 'do' | 'for'
 
 /**
  * 送信データの from から to の手前までに、回数を解析で決められないループの印を付ける。
@@ -167,11 +169,12 @@ function markRepeatSends(
   loopLine: number,
   loopCommand: RepeatLoopCommand,
   mayBeZero: boolean,
+  count?: number,
 ): void {
   if (!sendEntries) return
   for (let i = from; i < to; i++) {
     const entry = sendEntries[i]!
-    if (!entry.repeatInfo) entry.repeatInfo = { loopLine, loopCommand }
+    if (!entry.repeatInfo) entry.repeatInfo = count === undefined ? { loopLine, loopCommand } : { loopLine, loopCommand, count }
     if (mayBeZero) entry.repeatInfo.mayBeZero = true
   }
 }
@@ -2272,8 +2275,12 @@ function processStatement(
         setScalar(env, loopVar, { kind: 'int', value: start })
         env.set(loopVar.toLowerCase(), { kind: 'range', start, end, label: loopVar })
       }
-      // 展開しない for は 1 回分だけ評価する。中の break ／ continue はこのループのもの
+      // 展開しない for は 1 回分だけ評価する。中の break ／ continue はこのループのもの。
+      // for は始めの値と終わりの値の大小にかかわらず 1 回は回るので、0 回の印は付けない
+      const sendStart = opts.sendEntries?.length ?? 0
       const action = runLoopBody(env, lines, lineIdx + 1, bodyEnd - 1, beforeLine, afterLine, opts)
+      const count = start !== undefined && end !== undefined ? forLoopIterationCount(start, end) : undefined
+      markRepeatSends(opts.sendEntries, sendStart, opts.sendEntries?.length ?? 0, lineNum, 'for', false, count)
       if (action === 'stopAll' || action === 'stopInclude' || typeof action === 'object') {
         return blockRunToStmtResult(action, bodyEnd)
       }

@@ -1,5 +1,5 @@
 /**
- * 回数を解析で決められないループ（while / until / do）の送信データ
+ * 回数を解析で決められないループ（while / until / do と、回数の決まらない for）の送信データ
  * 評価の上限の回数ぶん同じ行を並べず、1 回目の分だけに「繰り返し」の印を付ける
  */
 import assert from 'node:assert/strict'
@@ -141,5 +141,19 @@ assert.deepEqual(
   summary(sends(`i = 0\nuntil i >= 3\n  i = i + 1\n  if i = 2 continue\n  int2str s i\n  sendln s\nenduntil\n`)),
   ['L6 1', 'L6 3'],
 )
+
+// 回数の決まらない for と、回数が多すぎて展開しない for も 1 回分だけ評価する。
+// 以前は印を付けず、1 回だけ送るように見えていた
+{
+  const unknown = sends(`getenv 'N' s\nstr2int n s\nfor i 1 n\n  sendln 'x'\nnext\nsendln 'end'\n`)
+  assert.deepEqual(summary(unknown), ['L4 x [for L3]', 'L6 end'])
+  assert.equal(unknown[0]!.repeatInfo?.count, undefined)
+  assert.equal(unknown[0]!.repeatInfo?.mayBeZero, undefined, 'for は 1 回は回る')
+  const many = sends(`for i 1 1000\n  sendln 'x'\nnext\n`)
+  assert.deepEqual(summary(many), ['L2 x [for L1]'])
+  assert.equal(many[0]!.repeatInfo?.count, 1000)
+  // 展開する for には付けない
+  assert.ok(sends(`for i 1 3\n  sendln 'x'\nnext\n`).every((entry) => !entry.repeatInfo))
+}
 
 console.log('repeat-loop-sends: ok')

@@ -981,6 +981,10 @@ export function createSidePanel(
   }
 
   function renderRepeatBadge(info: NonNullable<SendEntry['repeatInfo']>): string {
+    if (info.count !== undefined) {
+      const title = `L${info.loopLine} の for で ${info.count} 回繰り返して送ります。回数が多いので 1 回分だけ表示しています`
+      return `<span class="badge send-loop" title="${title}">繰り返し（${info.count} 回）</span>`
+    }
     const where = `L${info.loopLine} の ${info.loopCommand} で繰り返して送ります。回数を解析では決められないので、1 回分だけ表示しています`
     if (info.mayBeZero) {
       return `<span class="badge send-loop" title="${where}。条件によっては 1 回も送りません">繰り返し（0 回のこともある）</span>`
