@@ -2201,6 +2201,8 @@ function processStatement(
     if (start !== undefined && end !== undefined && canUnrollForLoop(start, end)) {
       const total = forLoopIterationCount(start, end)
       let iteration = 0
+      let variableChanged = false
+      const loopSendStart = opts.sendEntries?.length ?? 0
       const step = start <= end ? 1 : -1
       for (let v = start; step > 0 ? v <= end : v >= end; v += step) {
         if (++iteration > MAX_LOOP_ITERATIONS) break
@@ -2215,8 +2217,16 @@ function processStatement(
         }
         if (action === 'break') break
         const changed = forLoopVariableAfterBody(env, loopVar, v, step, end)
+        if (changed !== undefined) variableChanged = true
         if (changed === 'end') break
         if (changed !== undefined) v = changed
+      }
+      // 本体で変数を書き換えると回数が変わるので、送信データの「n/合計」の合計を、実際に回った回数にする
+      if (variableChanged && opts.sendEntries) {
+        const ran = Math.min(iteration, MAX_LOOP_ITERATIONS)
+        for (const entry of opts.sendEntries.slice(loopSendStart)) {
+          if (entry.loopInfo?.variable === loopVar && entry.loopInfo.total === total) entry.loopInfo.total = ran
+        }
       }
     } else {
       if (start !== undefined && end !== undefined) {

@@ -40,4 +40,8 @@ for (const testCase of CASES) {
   )
 }
 
+// 送信データの「n/合計」の合計は、実際に回った回数にする
+const counted = evaluateTTL(CASES[1]!.source).sendEntries.map((e) => `${e.loopInfo?.value}(${e.loopInfo?.index}/${e.loopInfo?.total})`)
+assert.deepEqual(counted, ['1(1/4)', '2(2/4)', '4(3/4)', '5(4/4)'])
+
 console.log('for-loop-variable: ok')
