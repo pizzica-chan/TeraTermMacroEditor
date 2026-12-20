@@ -183,5 +183,20 @@ console.log('\n=== failure does not update dest ===')
   assert(evResult?.kind === 'int' && evResult.value === 3, 'evaluator result=3 on missing arg', evResult)
 }
 
+console.log('\n=== sprintf の引数が実行時に決まるとき ===')
+{
+  // inputstr には決まっている部分を残す。以前は「（ユーザー入力）」と出していた
+  const sends = evaluateTTL(`getenv 'U' u\nsprintf 'ssh %s' u\nsendln inputstr\n`).sendEntries.map((e) => e.payload)
+  assert(sends[0] === 'ssh （getenv の出力）', 'evaluator sprintf keeps known part', sends)
+  const unknownFormat = evaluateTTL(`getenv 'F' f\nsprintf f 'x'\nsendln inputstr\n`).sendEntries.map((e) => e.payload)
+  assert(unknownFormat[0] === '（sprintf の出力）', 'evaluator sprintf output label', unknownFormat)
+  const state = await runDryRun({
+    source: `getenv 'U' u\nsprintf 'ssh %s' u\nsendln inputstr\n`,
+    dialogAdapter: createMockDialogAdapter([]),
+  })
+  const dry = state.events.filter((e) => e.kind === 'send').map((e) => e.payload)
+  assert(dry[0] === '（sprintf の出力）', 'dry-run sprintf output label', dry)
+}
+
 console.log(`\n=== SPRINTF RESULT: ${passed} passed, ${failed} failed ===`)
 process.exit(failed > 0 ? 1 : 0)

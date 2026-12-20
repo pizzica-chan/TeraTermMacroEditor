@@ -791,9 +791,11 @@ export function tryStaticSprintfCommand(
 export function previewSprintf2(
   ctx: StaticValueContext,
   placeholder: (rel: number) => string | undefined,
+  cmd: 'sprintf' | 'sprintf2' = 'sprintf2',
 ): string | undefined {
-  if (ctx.tokenAt(1)?.kind !== 'identifier') return undefined
-  const format = resolveFormatAt(ctx, 2)
+  // sprintf2 <strvar> <format> …、sprintf <format> …（結果は inputstr）
+  if (cmd === 'sprintf2' && ctx.tokenAt(1)?.kind !== 'identifier') return undefined
+  const format = resolveFormatAt(ctx, cmd === 'sprintf2' ? 2 : 1)
   if (!format) return undefined
   const args = collectSprintfArgs(ctx, format.nextRel, placeholder)
   if (args === undefined) return undefined

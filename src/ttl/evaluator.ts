@@ -1071,8 +1071,8 @@ function setArrayElement(env: Env, name: string, index: number, value: RuntimeSc
   arr.elements.set(index, value)
 }
 
-/** sprintf2 の引数の、実行時に決まる文字列を表示用の文字に置き換えた見本（tokens[0] はコマンド） */
-function sprintf2Preview(tokens: Token[], env: Env): string | undefined {
+/** sprintf ／ sprintf2 の引数の、実行時に決まる文字列を表示用の文字に置き換えた見本（tokens[0] はコマンド） */
+function sprintf2Preview(tokens: Token[], env: Env, cmd: 'sprintf' | 'sprintf2' = 'sprintf2'): string | undefined {
   return previewSprintf2(createEvaluatorStaticCtx(tokens, 0, env), (rel) => {
     const tok = tokens[rel]
     if (tok?.kind !== 'identifier' || tokens[rel + 1]?.text === '[') return undefined
@@ -1081,7 +1081,7 @@ function sprintf2Preview(tokens: Token[], env: Env): string | undefined {
     if (v.hasUnresolvedParts && v.hint) return v.hint
     if (isRuntimeOrigin(v.origin)) return v.hint ?? runtimeSegmentLabel(v.origin!)
     return v.hint
-  })
+  }, cmd)
 }
 
 function applyCommandOutputEffects(
@@ -1143,6 +1143,22 @@ function applyCommandOutputEffects(
           ? 'match-received'
           : 'dialog-result'
     const sourceIds = inheritedSourceIds ?? [mintUnresolvedSourceId(seq)]
+    if (cmd === 'sprintf' && sys.name === 'inputstr') {
+      // sprintf の結果。引数の決まらない部分だけを表示用の文字にする（ユーザー入力ではない）
+      const preview = sprintf2Preview(tokens, env, 'sprintf')
+      setScalar(
+        env,
+        sys.name,
+        withUnresolvedSourceIds(
+          preview !== undefined
+            ? { kind: 'str', value: '', hint: preview, hasUnresolvedParts: true }
+            : { kind: 'str', value: '', hint: commandOutputHint(cmd) },
+          seq,
+          sourceIds,
+        ),
+      )
+      continue
+    }
     if (sys.type === 'integer') {
       setScalar(env, sys.name, withUnresolvedSourceIds({ kind: 'int', value: 0, origin }, seq, sourceIds))
     } else {

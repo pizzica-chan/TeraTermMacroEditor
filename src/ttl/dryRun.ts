@@ -1442,6 +1442,11 @@ export class DryRunSession {
         }
       }
       for (const sys of effect.systemVariables ?? []) {
+        if (cmd === 'sprintf' && sys.name === 'inputstr') {
+          // sprintf の結果（ユーザー入力ではない）
+          setScalar(env, sys.name, { kind: 'str', value: '', hint: commandOutputHint(cmd) })
+          continue
+        }
         const origin =
           sys.name === 'inputstr' ? 'user-input' : sys.name.startsWith('groupmatchstr') || sys.name === 'matchstr' ? 'match-received' : 'dialog-result'
         if (sys.type === 'integer') setScalar(env, sys.name, { kind: 'int', value: 0, origin })
