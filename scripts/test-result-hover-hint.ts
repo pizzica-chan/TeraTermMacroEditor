@@ -410,4 +410,22 @@ assert.deepEqual(Object.keys(RESULT_COMMAND_META), Object.keys(RESULT_COMMAND_ME
   assert.equal(effect?.variables?.find((v) => v.index === 3)?.type, 'string')
 }
 
+// 実行時に決まる result（yesnobox ／ strmatch など）を、整数の式や int2str で 0 として使わない。
+// 以前は、送信データに「0」と出し、result + 1 を 1 としていた
+for (const src of [
+  `yesnobox 'a' 'b'\nint2str r result\nsendln r\n`,
+  `s = 'abc'\nstrmatch s 'b'\nint2str r result\nsendln r\n`,
+  `s = 'abc'\nstrmatch s 'b'\nx = result + 1\nint2str r x\nsendln r\n`,
+  `getenv 'N' s\nstr2int n s\nint2str r n\nsendln r\n`,
+]) {
+  const entries = evaluateTTL(src).sendEntries
+  assert.equal(entries.length, 1, src)
+  assert.ok(!/^\d+$/.test(entries[0]!.payload), `実行時に決まる値を数で送らない: ${src} → ${entries[0]!.payload}`)
+}
+// 値の決まる整数は、これまでどおり数で送る
+assert.deepEqual(
+  evaluateTTL(`str2int n '12'\nint2str r n\nsendln r\nint2str r result\nsendln r\n`).sendEntries.map((e) => e.payload),
+  ['12', '1'],
+)
+
 console.log(`result-hover-hint: ok (${cmds.length} commands)`)

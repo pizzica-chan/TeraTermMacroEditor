@@ -814,17 +814,18 @@ function withSpeculativeHoverOpts(opts: EvalOptions): EvalOptions {
   }
 }
 
+/** 整数式の変数の値。実行時に決まる値（yesnobox ／ strmatch などの result、str2int の出力など）は決まらないとする */
 function makeIntExprResolve(env: Env): TtlIntExprResolve {
   return {
     resolveInt(name) {
       const v = env.get(name.toLowerCase())
-      return v?.kind === 'int' ? v.value : undefined
+      return v?.kind === 'int' && !isIndeterminateScalar(v) ? v.value : undefined
     },
     resolveIntArray(name, index) {
       const arr = env.get(name.toLowerCase())
       if (!arr || arr.kind !== 'array') return undefined
       const el = arr.elements.get(index)
-      return el?.kind === 'int' ? el.value : undefined
+      return el?.kind === 'int' && !isIndeterminateScalar(el) ? el.value : undefined
     },
   }
 }
