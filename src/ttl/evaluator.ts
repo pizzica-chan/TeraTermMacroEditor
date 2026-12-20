@@ -36,6 +36,7 @@ import {
 import {
   tryStaticIntegerCommand,
   tryStaticResultCommand,
+  previewSprintf2,
   tryStaticSprintfCommand,
   tryStaticStr2intCommand,
   tryStaticStrsplitCommand,
@@ -1066,6 +1067,19 @@ function setArrayElement(env: Env, name: string, index: number, value: RuntimeSc
   arr.elements.set(index, value)
 }
 
+/** sprintf2 の引数の、実行時に決まる文字列を表示用の文字に置き換えた見本（tokens[0] はコマンド） */
+function sprintf2Preview(tokens: Token[], env: Env): string | undefined {
+  return previewSprintf2(createEvaluatorStaticCtx(tokens, 0, env), (rel) => {
+    const tok = tokens[rel]
+    if (tok?.kind !== 'identifier' || tokens[rel + 1]?.text === '[') return undefined
+    const v = env.get(tok.text.toLowerCase())
+    if (v?.kind !== 'str') return undefined
+    if (v.hasUnresolvedParts && v.hint) return v.hint
+    if (isRuntimeOrigin(v.origin)) return v.hint ?? runtimeSegmentLabel(v.origin!)
+    return v.hint
+  })
+}
+
 function applyCommandOutputEffects(
   cmd: string,
   tokens: Token[],
@@ -1100,15 +1114,15 @@ function applyCommandOutputEffects(
         ),
       )
     } else {
+      // sprintf2 は、決まっている部分を残した見本を出す（例: sudo systemctl restart （ユーザー入力））
+      const preview = cmd === 'sprintf2' && slot.index === 1 ? sprintf2Preview(tokens, env) : undefined
       setScalar(
         env,
         tok.text,
         withUnresolvedSourceIds(
-          {
-            kind: 'str',
-            value: '',
-            hint: commandOutputHint(cmd),
-          },
+          preview !== undefined
+            ? { kind: 'str', value: '', hint: preview, hasUnresolvedParts: true }
+            : { kind: 'str', value: '', hint: commandOutputHint(cmd) },
           seq,
           sourceIds,
         ),

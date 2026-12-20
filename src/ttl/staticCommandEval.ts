@@ -637,7 +637,11 @@ export function tryStaticStr2intCommand(
  * sprintf2 / sprintf の引数を先頭から静的に解決する。
  * どれか未解決なら undefined。
  */
-function collectSprintfArgs(ctx: StaticValueContext, startRel: number): SprintfArg[] | undefined {
+function collectSprintfArgs(
+  ctx: StaticValueContext,
+  startRel: number,
+  placeholder?: (rel: number) => string | undefined,
+): SprintfArg[] | undefined {
   const args: SprintfArg[] = []
   let rel = startRel
   while (true) {
@@ -668,7 +672,7 @@ function collectSprintfArgs(ctx: StaticValueContext, startRel: number): SprintfA
         rel += 1
         continue
       }
-      const s = ctx.resolveString(rel)
+      const s = ctx.resolveString(rel) ?? placeholder?.(rel)
       if (s !== undefined) {
         args.push({ kind: 'str', value: s })
         rel += 1
@@ -777,6 +781,24 @@ export function tryStaticSprintfCommand(
   if (args === undefined) return undefined
   const outcome = formatTtlSprintf(format.value, args)
   return { value: outcome.value, result: outcome.result }
+}
+
+/**
+ * sprintf2 の引数に実行時に決まる文字列があるときの、送信データとホバーに出す見本。
+ * 決まらない引数（識別子 1 つ）を placeholder の文字（（ユーザー入力） など）に置き換えて書式に当てはめる。
+ * 書式か、置き換えられない引数があるときと、書式の誤りになるとき（%d に置き換えた文字を渡すなど）は undefined
+ */
+export function previewSprintf2(
+  ctx: StaticValueContext,
+  placeholder: (rel: number) => string | undefined,
+): string | undefined {
+  if (ctx.tokenAt(1)?.kind !== 'identifier') return undefined
+  const format = resolveFormatAt(ctx, 2)
+  if (!format) return undefined
+  const args = collectSprintfArgs(ctx, format.nextRel, placeholder)
+  if (args === undefined) return undefined
+  const outcome = formatTtlSprintf(format.value, args)
+  return outcome.result === 0 ? outcome.value : undefined
 }
 
 /** result のみを更新するコマンド（strcompare / strlen 等） */

@@ -392,6 +392,16 @@ assert(
   'ifdefined argument is not an undefined variable use',
 )
 
+// sprintf2 の引数に実行時に決まる文字列があるときも、決まっている部分を送信データに残す
+{
+  const sprintfPreview = evaluateTTL(`inputbox 'a' 'b'\nservice = inputstr\nsprintf2 cmd 'sudo systemctl restart %s' service\nsendln cmd\n`).sendEntries[0]
+  assert(
+    sprintfPreview?.payload === 'sudo systemctl restart （ユーザー入力）' && sprintfPreview.unresolved,
+    'sprintf2 keeps the known part of the format with unresolved arguments',
+    sprintfPreview,
+  )
+}
+
 console.log('\n=== 9. CLI macro arguments ===')
 const cliEval = evaluateTTL(`send param1\nsend param2\nint2str s paramcnt\nsend s`, {
   macroArgv: ['script.ttl', 'user1', 'user2'],
