@@ -1116,7 +1116,6 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
     for (const [open, close] of BLOCK_PAIR_LIST) {
       if (cmd === open) {
         if (open === 'if') {
-          if (!hasThenKeyword(tokens, stmtOffset(tokens))) continue
           if (findIfThenTailStart(tokens, lineOffset) || findSingleLineIfTailStart(tokens, lineOffset) !== null) {
             continue
           }
@@ -1177,6 +1176,24 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
 
     if (cmd === 'goto' || cmd === 'return') {
       markFallthroughEffect(ctx)
+    }
+
+    // 公式マニュアルの if, then, elseif, else, endif: Format 2 の if と elseif は then で終わる。
+    // then の無い if のブロックは 4.90 以降は構文エラー。Format 1 は if の後ろに文が要る
+    if (
+      ((cmd === 'if' && singleLineIfTail === null) || cmd === 'elseif')
+      && !hasThenKeyword(tokens, lineOffset)
+    ) {
+      pushDiagnostic(ctx, {
+        line: lineNum,
+        column: first.column,
+        endColumn: first.column + first.text.length,
+        message:
+          cmd === 'if'
+            ? "'if' の行は 'then' で終えるか、条件の後ろに実行する文を書いてください（then の無い if のブロックは 4.90 以降は構文エラー）"
+            : "'elseif' の行は 'then' で終えてください",
+        severity: 'error',
+      })
     }
 
     // break ／ continue はループの中でだけ使える（公式マニュアルの break ／ continue）

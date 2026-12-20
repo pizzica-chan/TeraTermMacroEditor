@@ -76,4 +76,12 @@ assert.equal(tailOf('if a = -1 and b = 2'), null)
 assert.equal(tailOf('if a b'), null)
 assert.equal(tailOf('if a > 1 goto x'), 'goto')
 
+// Format 2 の if と elseif は then で終わる。then の無い if のブロックは 4.90 以降は構文エラー（公式マニュアルの NOTICE）
+function thenErrors(source: string): number[] {
+  return analyzeTTL(source).diagnostics.filter((d) => d.severity === 'error').map((d) => d.line)
+}
+assert.deepEqual(thenErrors(`code = 100\nif code != 100\n  sendln 'a'\nelse\n  sendln 'b'\nendif\n`), [2])
+assert.deepEqual(thenErrors(`if 1 then\nelseif 0\nendif\n`), [2])
+assert.deepEqual(thenErrors(`if 1 then\nelseif 0 then\nelse\nendif\nif result A=0\nif 1 goto x\n:x\n`), [])
+
 console.log('single-line-if-tail: ok')
