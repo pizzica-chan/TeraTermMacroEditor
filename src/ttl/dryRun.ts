@@ -58,6 +58,7 @@ import {
   collectWaitPatternDetails,
   evalGroupedStringExprAt,
   exitStopEffect,
+  forLoopVariableAfterBody,
   parseWaitPatternAt,
   createIfdefinedLookup,
   createMacroEnvironment,
@@ -2117,7 +2118,7 @@ export class DryRunSession {
         const step = start <= end ? 1 : -1
         for (let v = start; step > 0 ? v <= end : v >= end; v += step) {
           if (this.stopped) break
-          iteration++
+          if (++iteration > MAX_LOOP_ITERATIONS) break
           setScalar(env, loopVar, { kind: 'int', value: v })
           const loopControl = { breakRequested: false, continueRequested: false }
           const run = await this.processBlock(env, lines, lineIdx + 1, bodyEnd - 1, {
@@ -2130,7 +2131,10 @@ export class DryRunSession {
           if (action === 'stopInclude') return { nextIdx: bodyEnd, stopInclude: true }
           if (typeof action === 'object') return { nextIdx: bodyEnd, jumpTo: action.jumpTo }
           if (action === 'break') break
-          if (action === 'continue') continue
+          // 本体でループの変数を書き換えたときは、next で書き換えた値から続ける（continue でも同じ）
+          const changed = forLoopVariableAfterBody(env, loopVar, v, step, end)
+          if (changed === 'end') break
+          if (changed !== undefined) v = changed
         }
       } else if (start !== undefined && end !== undefined) {
         setScalar(env, loopVar, { kind: 'int', value: start })

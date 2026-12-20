@@ -195,6 +195,26 @@ function forLoopIterationCount(start: number, end: number): number {
   return Math.abs(end - start) + 1
 }
 
+/**
+ * for の本体でループの変数を書き換えたときの、next での扱い。
+ * 公式マニュアルの for, next では、next の行で変数が <last> の値になっていれば繰り返しを終え、
+ * そうでなければ 1 増やす（減らす）。
+ * 書き換えていなければ undefined。<last> になった（または越えた）ら 'end'、それ以外は書き換えた値を返す。
+ * <last> を越えたときの動きはマニュアルに無いので、繰り返しを終えるものとして扱う
+ */
+export function forLoopVariableAfterBody(
+  env: ReadonlyMap<string, RuntimeValue>,
+  loopVar: string,
+  value: number,
+  step: number,
+  end: number,
+): number | 'end' | undefined {
+  const current = env.get(loopVar.toLowerCase())
+  if (current?.kind !== 'int' || current.value === value) return undefined
+  if (step > 0 ? current.value >= end : current.value <= end) return 'end'
+  return current.value
+}
+
 function canUnrollForLoop(start: number, end: number): boolean {
   return forLoopIterationCount(start, end) <= MAX_LOOP_ITERATIONS
 }
@@ -2169,7 +2189,7 @@ function processStatement(
       let iteration = 0
       const step = start <= end ? 1 : -1
       for (let v = start; step > 0 ? v <= end : v >= end; v += step) {
-        iteration++
+        if (++iteration > MAX_LOOP_ITERATIONS) break
         setScalar(env, loopVar, { kind: 'int', value: v })
         const loopFrame = { variable: loopVar, value: v, index: iteration, total }
         const action = runLoopBody(env, lines, lineIdx + 1, bodyEnd - 1, beforeLine, afterLine, {
@@ -2180,6 +2200,9 @@ function processStatement(
           return blockRunToStmtResult(action, bodyEnd)
         }
         if (action === 'break') break
+        const changed = forLoopVariableAfterBody(env, loopVar, v, step, end)
+        if (changed === 'end') break
+        if (changed !== undefined) v = changed
       }
     } else {
       if (start !== undefined && end !== undefined) {
