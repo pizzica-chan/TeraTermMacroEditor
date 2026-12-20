@@ -97,4 +97,13 @@ assert.deepEqual(loopControlWarnings(`x = 1\nif x continue\n`), [2])
 assert.deepEqual(loopControlWarnings(`if 1 then\n  break\nendif\n`), [2])
 assert.deepEqual(loopControlWarnings(`for i 1 2\n  if i = 1 continue\nnext\nwhile 1\n  if 1 then\n    break\n  endif\nendwhile\n`), [])
 
+// else は if のブロックの最後の枝。else の後ろの elseif ／ else と、if の無い else は誤り（以前は何も出さなかった）
+function elseErrors(source: string): string[] {
+  return analyzeTTL(source).diagnostics.filter((d) => d.message.includes("に対応する 'if'") || d.message.includes("'else' の後ろに")).map((d) => `L${d.line} ${d.message}`)
+}
+assert.deepEqual(elseErrors(`if 1 then\nelse\nelseif 1 then\nendif\n`), ["L3 'else' の後ろに 'elseif' は書けません"])
+assert.deepEqual(elseErrors(`if 1 then\nelse\nelse\nendif\n`), ["L3 'else' の後ろに 'else' は書けません"])
+assert.deepEqual(elseErrors(`for i 1 2\nelse\nnext\n`), ["L2 'else' に対応する 'if' がありません"])
+assert.deepEqual(elseErrors(`if 1 then\nelseif 0 then\nelse\nendif\nif 1 then\n  if 0 then\n  else\n  endif\nelse\nendif\n`), [])
+
 console.log('block-jumps: ok')

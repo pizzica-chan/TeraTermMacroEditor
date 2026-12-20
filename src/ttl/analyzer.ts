@@ -179,7 +179,8 @@ interface AnalysisContext {
   labels: Set<string>
   /** ファイル内の全ラベル（前方参照の解決用） */
   knownLabels: Set<string>
-  blockStack: { keyword: string; line: number; guaranteedEntry: boolean }[]
+  /** sawElse: if のブロックで else をもう書いた */
+  blockStack: { keyword: string; line: number; guaranteedEntry: boolean; sawElse?: boolean }[]
   includeResolver?: IncludeResolver
   includeStack: string[]
   /** インクルード先タブ ID のスタック（同一タブへの別キー経由の循環検出） */
@@ -1081,6 +1082,27 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
     }
 
     const lineOffset = stmtOffset(tokens)
+
+    if (cmd === 'elseif' || cmd === 'else') {
+      // else は if のブロックの最後の枝（公式マニュアルの if, then, elseif, else, endif）
+      const top = ctx.blockStack[ctx.blockStack.length - 1]
+      const message =
+        top?.keyword !== 'if'
+          ? `'${cmd}' に対応する 'if' がありません`
+          : top.sawElse
+            ? `'else' の後ろに '${cmd}' は書けません`
+            : undefined
+      if (message) {
+        pushDiagnostic(ctx, {
+          line: lineNum,
+          column: first.column,
+          endColumn: first.column + first.text.length,
+          message,
+          severity: 'error',
+        })
+      }
+      if (top?.keyword === 'if' && cmd === 'else') top.sawElse = true
+    }
 
     if (
       (cmd === 'elseif' || cmd === 'else') &&
