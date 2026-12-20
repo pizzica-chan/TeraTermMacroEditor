@@ -1157,6 +1157,24 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
       markFallthroughEffect(ctx)
     }
 
+    // break ／ continue はループの中でだけ使える（公式マニュアルの break ／ continue）
+    const ifTailIdx = cmd === 'if' ? (thenForm?.tailStart ?? singleLineIfTail) : null
+    const loopControlTok =
+      cmd === 'break' || cmd === 'continue'
+        ? first
+        : ifTailIdx !== null && ['break', 'continue'].includes(tokens[ifTailIdx]?.text.toLowerCase() ?? '')
+          ? tokens[ifTailIdx]
+          : undefined
+    if (loopControlTok && !ctx.blockStack.some((block) => LOOP_BLOCK_KEYWORDS.has(block.keyword))) {
+      pushDiagnostic(ctx, {
+        line: lineNum,
+        column: loopControlTok.column,
+        endColumn: loopControlTok.column + loopControlTok.text.length,
+        message: `${loopControlTok.text.toLowerCase()} はループ内でのみ使用できます`,
+        severity: 'warning',
+      })
+    }
+
     const tailStart = cmd === 'if' ? (thenForm?.tailStart ?? singleLineIfTail) : null
     if (tailStart !== null) {
       // 単行 if は、条件の式と、後ろの文（`if result A=0` の代入や `if 1 int2str s 5` のコマンド）に分けて調べる
@@ -1424,6 +1442,8 @@ function analyzeStatementVariables(
     }
   }
 }
+
+const LOOP_BLOCK_KEYWORDS = new Set(['for', 'while', 'until', 'do'])
 
 export function analyzeTTL(source: string, options?: AnalyzeOptions): AnalysisResult {
   const lines = stripComments(source)

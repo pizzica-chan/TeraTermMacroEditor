@@ -88,4 +88,13 @@ assert.ok(
   'single-line if call counts as call',
 )
 
+// ループの外の break ／ continue には警告を出す（ドライランはエラーにする。以前の診断は何も出さなかった）
+function loopControlWarnings(source: string): number[] {
+  return analyzeTTL(source).diagnostics.filter((d) => d.message.includes('ループ内でのみ')).map((d) => d.line)
+}
+assert.deepEqual(loopControlWarnings(`break\n`), [1])
+assert.deepEqual(loopControlWarnings(`x = 1\nif x continue\n`), [2])
+assert.deepEqual(loopControlWarnings(`if 1 then\n  break\nendif\n`), [2])
+assert.deepEqual(loopControlWarnings(`for i 1 2\n  if i = 1 continue\nnext\nwhile 1\n  if 1 then\n    break\n  endif\nendwhile\n`), [])
+
 console.log('block-jumps: ok')
