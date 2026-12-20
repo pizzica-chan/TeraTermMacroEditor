@@ -345,6 +345,8 @@ function evalResolvableDryRunConditionToken(token: Token | undefined, env: Env):
   if (!v) return undefined
   if (v.kind === 'int' && v.origin === 'system-default') return undefined
   if (v.kind === 'str' && v.origin === 'system-default') return undefined
+  // ドライランで決めていない値（strmatch などの result、str2int の出力の仮の 0）
+  if (v.kind === 'int' && v.hint !== undefined) return undefined
   return v
 }
 
@@ -352,17 +354,18 @@ export function dryRunBranchAssumptionKey(lineNum: number, locationPrefix?: stri
   return `${locationPrefix ?? ''}\0${lineNum}`
 }
 
+/** 整数式の変数の値。ドライランで決めていない値（hint の付いた仮の 0）は決まらないとする */
 function makeIntExprResolve(env: Env): TtlIntExprResolve {
   return {
     resolveInt(name) {
       const v = env.get(name.toLowerCase())
-      return v?.kind === 'int' ? v.value : undefined
+      return v?.kind === 'int' && v.hint === undefined ? v.value : undefined
     },
     resolveIntArray(name, index) {
       const arr = env.get(name.toLowerCase())
       if (!arr || arr.kind !== 'array') return undefined
       const el = arr.elements.get(index)
-      return el?.kind === 'int' ? el.value : undefined
+      return el?.kind === 'int' && el.hint === undefined ? el.value : undefined
     },
   }
 }
@@ -394,7 +397,7 @@ function evalBoolExpr(
       const el = arr.elements.get(index)
       if (el?.kind !== 'int') return undefined
       // dry-run: 未更新の system-default のみ未確定。dialog-result は直前ダイアログで確定済みなので採用する
-      if (el.origin === 'system-default') return undefined
+      if (el.origin === 'system-default' || el.hint !== undefined) return undefined
       return el.value
     },
   })
@@ -1386,7 +1389,7 @@ export class DryRunSession {
         command: cmd,
         message: `${cmd}${args ? `: ${args}` : ''}（ドライラン: 通信なし）`,
       })
-      if (cmd === 'connect') setResult(env, cmd, 0, 'dialog-result')
+      if (cmd === 'connect') setResult(env, cmd, 0, 'dialog-result', { hint: commandOutputHint(cmd) })
       return
     }
 
@@ -1424,7 +1427,8 @@ export class DryRunSession {
             const cmdIdx = tokens.findIndex((t) => t.kind === 'identifier' && t.text.toLowerCase() === 'getver')
             return cmdIdx >= 0 && tokens[cmdIdx + 2] === undefined
           })()
-        if (!skipResult) setResult(env, cmd, 0, 'dialog-result')
+        // 値はドライランでは決めない（仮の 0 に hint を付け、条件では尋ねる）
+        if (!skipResult) setResult(env, cmd, 0, 'dialog-result', { hint: commandOutputHint(cmd) })
       }
       if (!DIALOG_COMMANDS.has(cmd)) {
         this.pushEvent({

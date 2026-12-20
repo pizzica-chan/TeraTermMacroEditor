@@ -10,6 +10,7 @@ import {
   RESULT_COMMAND_META,
 } from '../src/ttl/resultCommandMeta.ts'
 import { getCommandOutputEffect } from '../src/ttl/commandOutputs.ts'
+import { createMockDialogAdapter, runDryRun } from '../src/ttl/dryRun.ts'
 
 function hoverResult(src: string, lineNo: number) {
   const line = src.split(/\r?\n/)[lineNo - 1] ?? ''
@@ -427,5 +428,28 @@ assert.deepEqual(
   evaluateTTL(`str2int n '12'\nint2str r n\nsendln r\nint2str r result\nsendln r\n`).sendEntries.map((e) => e.payload),
   ['12', '1'],
 )
+
+// ドライランも strmatch などの result を 0 として使わない。条件では真か偽かを尋ねる
+{
+  const sends = (await runDryRun({
+    source: `s = 'abc'\nstrmatch s 'b'\nint2str r result\nsendln r\n`,
+    dialogAdapter: createMockDialogAdapter([]),
+  })).events.filter((e) => e.kind === 'send').map((e) => e.payload)
+  assert.deepEqual(sends, ['（int2str の出力）'])
+  const asked: string[] = []
+  const adapter = createMockDialogAdapter([])
+  const state = await runDryRun({
+    source: `s = 'abc'\nstrmatch s 'b'\nif result then\nsendln 'm'\nendif\n`,
+    dialogAdapter: {
+      ...adapter,
+      async branchAssumption(req) {
+        asked.push(req.conditionText)
+        return true
+      },
+    },
+  })
+  assert.deepEqual(asked, ['result'])
+  assert.deepEqual(state.events.filter((e) => e.kind === 'send').map((e) => e.payload), ['m'])
+}
 
 console.log(`result-hover-hint: ok (${cmds.length} commands)`)
