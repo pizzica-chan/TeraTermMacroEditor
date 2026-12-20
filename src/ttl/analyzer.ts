@@ -1444,7 +1444,10 @@ function analyzeStatementVariables(
           severity: 'warning',
         })
       }
-      checkArrayAccess(ctx, lineNum, tok.text, indexToken, info, tok.column, tok.text.length)
+      // 代入の左辺の要素（a[3] = …）は、代入を調べたときに添字も調べた
+      if (!(arrayAssignName && i === assignIdx - 4)) {
+        checkArrayAccess(ctx, lineNum, tok.text, indexToken, info, tok.column, tok.text.length)
+      }
       continue
     }
 

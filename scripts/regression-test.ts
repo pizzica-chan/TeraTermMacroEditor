@@ -111,8 +111,9 @@ assert(
 console.log('\n=== H. 配列・未定義変数（解析） ===')
 const arraySrc = `strdim a 2\na[5] = 'x'`
 assert(
-  analyzeTTL(arraySrc).diagnostics.some((d) => d.message.includes('範囲外')),
-  'array OOB still warned',
+  analyzeTTL(arraySrc).diagnostics.filter((d) => d.message.includes('範囲外')).length === 1,
+  'array OOB warned once (以前は代入の左辺で 2 回出していた)',
+  analyzeTTL(arraySrc).diagnostics,
 )
 const undef = analyzeTTL(`send unknown_var`)
 assert(
