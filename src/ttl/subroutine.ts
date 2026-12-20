@@ -35,7 +35,64 @@ export function findSingleLineIfTailStart(tokens: Token[], offset: number): numb
       return i
     }
   }
+  return findSingleLineIfAssignmentStart(tokens, offset)
+}
+
+const UNARY_OPERATORS = new Set(['-', '+', '~', '!'])
+const WORD_BINARY_OPERATORS = new Set(['and', 'or', 'xor'])
+
+/**
+ * 1行形式 if の後ろに書いた代入（マニュアルの例 `if result A=0`）の始まり。
+ * 条件の式が終わったあとに、変数名（配列の要素を含む）と = が続くときだけ返す
+ */
+function findSingleLineIfAssignmentStart(tokens: Token[], offset: number): number | null {
+  let expectOperand = true
+  let depth = 0
+  for (let i = offset + 1; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind === 'comment') break
+    const word = tok.kind === 'identifier' ? tok.text.toLowerCase() : ''
+    if (tok.kind === 'operator') {
+      if (tok.text === '(' || tok.text === '[') {
+        depth++
+        expectOperand = true
+      } else if (tok.text === ')' || tok.text === ']') {
+        depth--
+        expectOperand = false
+      } else if (!(expectOperand && UNARY_OPERATORS.has(tok.text))) {
+        expectOperand = true
+      }
+      continue
+    }
+    if (word === 'not' && expectOperand) continue
+    if (WORD_BINARY_OPERATORS.has(word)) {
+      expectOperand = true
+      continue
+    }
+    if (tok.kind !== 'identifier' && tok.kind !== 'number' && tok.kind !== 'string') return null
+    if (!expectOperand && depth === 0) {
+      return tok.kind === 'identifier' && isAssignmentTargetAt(tokens, i) ? i : null
+    }
+    expectOperand = false
+  }
   return null
+}
+
+/** tokens[start] から `名前 =` または `名前[式] =` が始まるか */
+function isAssignmentTargetAt(tokens: Token[], start: number): boolean {
+  let i = start + 1
+  if (tokens[i]?.kind === 'operator' && tokens[i]!.text === '[') {
+    let depth = 0
+    for (; i < tokens.length; i++) {
+      const t = tokens[i]!
+      if (t.kind !== 'operator') continue
+      if (t.text === '[') depth++
+      else if (t.text === ']' && --depth === 0) break
+    }
+    i++
+  }
+  const next = tokens[i]
+  return next?.kind === 'operator' && (next.text === '=' || next.text === ':=')
 }
 
 /** 1行形式 if cond then cmd の条件終端とコマンド開始位置 */

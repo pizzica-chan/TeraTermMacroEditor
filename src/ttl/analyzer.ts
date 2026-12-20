@@ -1157,236 +1157,224 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
       markFallthroughEffect(ctx)
     }
 
-    const assignIdx = findAssignmentIndex(tokens, tokens[0]?.kind === 'label' ? 1 : 0)
-
-    let assignVarName: string | null = null
-    if (assignIdx > 0) {
-      if (tokens[assignIdx - 1]?.kind === 'identifier' && !RESERVED.has(tokens[assignIdx - 1]!.text.toLowerCase())) {
-        assignVarName = tokens[assignIdx - 1]!.text
-      } else {
-        assignVarName = isArrayAssignTarget(tokens, assignIdx)
-      }
+    const tailStart = cmd === 'if' ? (thenForm?.tailStart ?? singleLineIfTail) : null
+    if (tailStart !== null) {
+      // 単行 if は、条件の式と、後ろの文（`if result A=0` の代入や `if 1 int2str s 5` のコマンド）に分けて調べる
+      analyzeStatementVariables(ctx, tokens.slice(0, tailStart), lineNum, cmd, first.column)
+      const tail = tokens.slice(tailStart)
+      const tailCmd = tail[0]?.kind === 'identifier' ? tail[0].text.toLowerCase() : ''
+      analyzeStatementVariables(ctx, tail, lineNum, tailCmd, tail[0]?.column ?? first.column)
+    } else {
+      analyzeStatementVariables(ctx, tokens, lineNum, cmd, first.column)
     }
+  }
 
-    if (!assignVarName && TTL_COMMANDS.has(cmd)) {
-      for (const d of checkCommandArgs(cmd, tokens, lineNum, first.column)) {
-        pushDiagnostic(ctx, d)
-      }
+  return { exit: false }
+}
+
+/** 1 つの文の代入とコマンドの出力の変数を登録し、変数の使い方を調べる */
+function analyzeStatementVariables(
+  ctx: AnalysisContext,
+  tokens: Token[],
+  lineNum: number,
+  cmd: string,
+  column: number,
+): void {
+  const assignIdx = findAssignmentIndex(tokens, tokens[0]?.kind === 'label' ? 1 : 0)
+
+  let assignVarName: string | null = null
+  if (assignIdx > 0) {
+    if (tokens[assignIdx - 1]?.kind === 'identifier' && !RESERVED.has(tokens[assignIdx - 1]!.text.toLowerCase())) {
+      assignVarName = tokens[assignIdx - 1]!.text
+    } else {
+      assignVarName = isArrayAssignTarget(tokens, assignIdx)
     }
+  }
 
-    if (assignVarName) {
-      const misuse = checkAssignmentRhsCommandMisuse(
-        tokens,
-        assignIdx,
+  if (!assignVarName && TTL_COMMANDS.has(cmd)) {
+    for (const d of checkCommandArgs(cmd, tokens, lineNum, column)) {
+      pushDiagnostic(ctx, d)
+    }
+  }
+
+  if (assignVarName) {
+    const misuse = checkAssignmentRhsCommandMisuse(
+      tokens,
+      assignIdx,
+      lineNum,
+      assignVarName,
+      ctx.varMap,
+    )
+    if (misuse) pushDiagnostic(ctx, misuse)
+
+    const varKey = assignVarName.toLowerCase()
+    const valueToken = tokens[assignIdx + 1]
+    const newType = valueToken ? inferTypeFromValue(valueToken.text) : 'unknown'
+    const isArrayAssign = isArrayAssignTarget(tokens, assignIdx) !== null
+
+    if (isArrayAssign) {
+      const indexToken = tokens[assignIdx - 2]
+      const existing = ctx.varMap.get(varKey)
+      const nameTok = tokens.find((t) => t.kind === 'identifier' && t.text.toLowerCase() === varKey)
+      checkArrayAccess(
+        ctx,
         lineNum,
         assignVarName,
-        ctx.varMap,
+        indexToken,
+        existing,
+        nameTok?.column ?? 0,
+        nameTok?.text.length ?? assignVarName.length,
       )
-      if (misuse) pushDiagnostic(ctx, misuse)
-
-      const varKey = assignVarName.toLowerCase()
-      const valueToken = tokens[assignIdx + 1]
-      const newType = valueToken ? inferTypeFromValue(valueToken.text) : 'unknown'
-      const isArrayAssign = isArrayAssignTarget(tokens, assignIdx) !== null
-
-      if (isArrayAssign) {
-        const indexToken = tokens[assignIdx - 2]
-        const existing = ctx.varMap.get(varKey)
-        const nameTok = tokens.find((t) => t.kind === 'identifier' && t.text.toLowerCase() === varKey)
-        checkArrayAccess(
-          ctx,
-          lineNum,
-          assignVarName,
-          indexToken,
-          existing,
-          nameTok?.column ?? 0,
-          nameTok?.text.length ?? assignVarName.length,
-        )
-        if (existing?.arrayElementType && valueToken) {
-          const valType = inferTypeFromValue(valueToken.text)
-          if (valType !== 'unknown' && valType !== existing.arrayElementType) {
-            pushDiagnostic(ctx, {
-              line: lineNum,
-              column: valueToken.column,
-              endColumn: valueToken.column + valueToken.text.length,
-              message: `配列 '${assignVarName}' の要素型は ${existing.arrayElementType} ですが、${valType} 型の値を代入しています`,
-              severity: 'warning',
-            })
-          }
-        }
-      } else {
-        const existing = ctx.varMap.get(varKey)
-        const effectiveType: VarType = newType
-
-        if (existing && !existing.isSystem && existing.type !== 'unknown' && effectiveType !== 'unknown' && existing.type !== effectiveType) {
+      if (existing?.arrayElementType && valueToken) {
+        const valType = inferTypeFromValue(valueToken.text)
+        if (valType !== 'unknown' && valType !== existing.arrayElementType) {
           pushDiagnostic(ctx, {
             line: lineNum,
-            column: tokens.find((t) => t.kind === 'identifier' && t.text.toLowerCase() === varKey)!.column,
-            message: `変数 '${assignVarName}' の型が ${existing.type} から ${effectiveType} に変更されています（TTLでは型変更不可）`,
-            severity: 'error',
+            column: valueToken.column,
+            endColumn: valueToken.column + valueToken.text.length,
+            message: `配列 '${assignVarName}' の要素型は ${existing.arrayElementType} ですが、${valType} 型の値を代入しています`,
+            severity: 'warning',
           })
-        } else if (!existing) {
-          const info = applyIncludeDeclarationScope({
-            name: assignVarName,
-            type: effectiveType,
-            declaredAt: lineNum,
-            usedAt: [],
-            isSystem: isSystemVariable(assignVarName),
-            isUsed: false,
-          }, ctx)
-          applyConstantValue(info, tokens, assignIdx + 1, ctx.varMap)
-          ctx.varMap.set(varKey, info)
-        } else {
-          if (existing.type === 'unknown' && effectiveType !== 'unknown') {
-            existing.type = effectiveType
-          }
-          applyConstantValue(existing, tokens, assignIdx + 1, ctx.varMap)
         }
       }
-    }
-
-    if (cmd === 'for' && tokens[1]?.kind === 'identifier') {
-      const varName = tokens[1].text
-      const varKey = varName.toLowerCase()
+    } else {
       const existing = ctx.varMap.get(varKey)
-      if (existing && !existing.isSystem && existing.type !== 'unknown' && existing.type !== 'integer') {
+      const effectiveType: VarType = newType
+
+      if (existing && !existing.isSystem && existing.type !== 'unknown' && effectiveType !== 'unknown' && existing.type !== effectiveType) {
         pushDiagnostic(ctx, {
           line: lineNum,
-          column: tokens[1].column,
-          message: `for ループ変数 '${varName}' は整数型である必要があります（現在: ${existing.type}）`,
+          column: tokens.find((t) => t.kind === 'identifier' && t.text.toLowerCase() === varKey)!.column,
+          message: `変数 '${assignVarName}' の型が ${existing.type} から ${effectiveType} に変更されています（TTLでは型変更不可）`,
           severity: 'error',
         })
       } else if (!existing) {
         const info = applyIncludeDeclarationScope({
-          name: varName,
-          type: 'integer',
+          name: assignVarName,
+          type: effectiveType,
           declaredAt: lineNum,
           usedAt: [],
-          isSystem: false,
+          isSystem: isSystemVariable(assignVarName),
           isUsed: false,
         }, ctx)
-        recordVariableUsage(ctx, info, lineNum)
+        applyConstantValue(info, tokens, assignIdx + 1, ctx.varMap)
         ctx.varMap.set(varKey, info)
       } else {
-        existing.type = existing.type === 'unknown' ? 'integer' : existing.type
-        existing.constantValue = undefined
-        recordVariableUsage(ctx, existing, lineNum)
+        if (existing.type === 'unknown' && effectiveType !== 'unknown') {
+          existing.type = effectiveType
+        }
+        applyConstantValue(existing, tokens, assignIdx + 1, ctx.varMap)
       }
     }
+  }
 
-    if ((cmd === 'strdim' || cmd === 'intdim') && tokens[1]?.kind === 'identifier') {
-      const varName = tokens[1].text
-      const varKey = varName.toLowerCase()
-      const sizeToken = tokens[2]
-      const staticSize = resolveStaticInteger(sizeToken, ctx.varMap)
-      const elementType = cmd === 'intdim' ? 'integer' : 'string'
+  if (cmd === 'for' && tokens[1]?.kind === 'identifier') {
+    const varName = tokens[1].text
+    const varKey = varName.toLowerCase()
+    const existing = ctx.varMap.get(varKey)
+    if (existing && !existing.isSystem && existing.type !== 'unknown' && existing.type !== 'integer') {
+      pushDiagnostic(ctx, {
+        line: lineNum,
+        column: tokens[1].column,
+        message: `for ループ変数 '${varName}' は整数型である必要があります（現在: ${existing.type}）`,
+        severity: 'error',
+      })
+    } else if (!existing) {
+      const info = applyIncludeDeclarationScope({
+        name: varName,
+        type: 'integer',
+        declaredAt: lineNum,
+        usedAt: [],
+        isSystem: false,
+        isUsed: false,
+      }, ctx)
+      recordVariableUsage(ctx, info, lineNum)
+      ctx.varMap.set(varKey, info)
+    } else {
+      existing.type = existing.type === 'unknown' ? 'integer' : existing.type
+      existing.constantValue = undefined
+      recordVariableUsage(ctx, existing, lineNum)
+    }
+  }
 
-      if (staticSize !== undefined && (staticSize < MIN_ARRAY_SIZE || staticSize > MAX_ARRAY_SIZE)) {
+  if ((cmd === 'strdim' || cmd === 'intdim') && tokens[1]?.kind === 'identifier') {
+    const varName = tokens[1].text
+    const varKey = varName.toLowerCase()
+    const sizeToken = tokens[2]
+    const staticSize = resolveStaticInteger(sizeToken, ctx.varMap)
+    const elementType = cmd === 'intdim' ? 'integer' : 'string'
+
+    if (staticSize !== undefined && (staticSize < MIN_ARRAY_SIZE || staticSize > MAX_ARRAY_SIZE)) {
+      pushDiagnostic(ctx, {
+        line: lineNum,
+        column: sizeToken!.column,
+        endColumn: sizeToken!.column + sizeToken!.text.length,
+        message: `配列サイズは ${MIN_ARRAY_SIZE}〜${MAX_ARRAY_SIZE} の範囲である必要があります`,
+        severity: 'error',
+      })
+    }
+
+    const existing = ctx.varMap.get(varKey)
+    if (!existing) {
+      ctx.varMap.set(varKey, applyIncludeDeclarationScope({
+        name: varName,
+        type: 'array',
+        declaredAt: lineNum,
+        usedAt: [],
+        isSystem: false,
+        isUsed: false,
+        arrayDeclared: true,
+        arraySize: staticSize,
+        arrayElementType: elementType,
+      }, ctx))
+    } else {
+      if (
+        existing.type !== 'unknown' &&
+        existing.type !== 'array' &&
+        !existing.isSystem
+      ) {
         pushDiagnostic(ctx, {
           line: lineNum,
-          column: sizeToken!.column,
-          endColumn: sizeToken!.column + sizeToken!.text.length,
-          message: `配列サイズは ${MIN_ARRAY_SIZE}〜${MAX_ARRAY_SIZE} の範囲である必要があります`,
+          column: tokens[1].column,
+          endColumn: tokens[1].column + tokens[1].text.length,
+          message: `変数 '${varName}' は既に ${existing.type} 型として使用されています`,
           severity: 'error',
         })
       }
+      existing.type = 'array'
+      existing.arrayDeclared = true
+      existing.arrayElementType = elementType
+      if (staticSize !== undefined) existing.arraySize = staticSize
+      if (existing.declaredAt === 0) existing.declaredAt = lineNum
+    }
+  }
 
-      const existing = ctx.varMap.get(varKey)
-      if (!existing) {
-        ctx.varMap.set(varKey, applyIncludeDeclarationScope({
-          name: varName,
-          type: 'array',
-          declaredAt: lineNum,
-          usedAt: [],
-          isSystem: false,
-          isUsed: false,
-          arrayDeclared: true,
-          arraySize: staticSize,
-          arrayElementType: elementType,
-        }, ctx))
-      } else {
-        if (
-          existing.type !== 'unknown' &&
-          existing.type !== 'array' &&
-          !existing.isSystem
-        ) {
-          pushDiagnostic(ctx, {
-            line: lineNum,
-            column: tokens[1].column,
-            endColumn: tokens[1].column + tokens[1].text.length,
-            message: `変数 '${varName}' は既に ${existing.type} 型として使用されています`,
-            severity: 'error',
-          })
-        }
-        existing.type = 'array'
-        existing.arrayDeclared = true
-        existing.arrayElementType = elementType
-        if (staticSize !== undefined) existing.arraySize = staticSize
-        if (existing.declaredAt === 0) existing.declaredAt = lineNum
-      }
+  registerCommandOutputVariables(ctx, cmd, tokens, lineNum)
+  applyStaticCommandConstants(ctx, tokens, stmtOffset(tokens), cmd)
+
+  const assignVarKey = assignVarName?.toLowerCase() ?? null
+  const arrayAssignName = assignIdx > 0 ? isArrayAssignTarget(tokens, assignIdx) : null
+  const outputVarIndices = new Set([...getOutputVariableIndices(cmd)].map((argNumber) => argTokenIndex(tokens, argNumber)))
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i]!
+    if (tok.kind !== 'identifier') continue
+
+    const lower = tok.text.toLowerCase()
+    if (RESERVED.has(lower)) continue
+    if (outputVarIndices.has(i)) continue
+    if (cmd === 'for' && i === 1) continue
+    if ((cmd === 'strdim' || cmd === 'intdim') && i === 1) continue
+    if ((cmd === 'goto' || cmd === 'call') && i === 1) continue
+    if (isGotoCallLabelRef(tokens, i)) continue
+    // ifdefined は、変数が定義されているかを調べるコマンド（公式マニュアルの ifdefined）。未定義でも警告しない
+    if (cmd === 'ifdefined' && i === 1) {
+      const info = ctx.varMap.get(lower)
+      if (info) recordVariableUsage(ctx, info, lineNum)
+      continue
     }
 
-    registerCommandOutputVariables(ctx, cmd, tokens, lineNum)
-    applyStaticCommandConstants(ctx, tokens, lineOffset, cmd)
-
-    const assignVarKey = assignVarName?.toLowerCase() ?? null
-    const arrayAssignName = assignIdx > 0 ? isArrayAssignTarget(tokens, assignIdx) : null
-    const outputVarIndices = new Set([...getOutputVariableIndices(cmd)].map((argNumber) => argTokenIndex(tokens, argNumber)))
-
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i]!
-      if (tok.kind !== 'identifier') continue
-
-      const lower = tok.text.toLowerCase()
-      if (RESERVED.has(lower)) continue
-      if (outputVarIndices.has(i)) continue
-      if (cmd === 'for' && i === 1) continue
-      if ((cmd === 'strdim' || cmd === 'intdim') && i === 1) continue
-      if ((cmd === 'goto' || cmd === 'call') && i === 1) continue
-      if (isGotoCallLabelRef(tokens, i)) continue
-      // ifdefined は、変数が定義されているかを調べるコマンド（公式マニュアルの ifdefined）。未定義でも警告しない
-      if (cmd === 'ifdefined' && i === 1) {
-        const info = ctx.varMap.get(lower)
-        if (info) recordVariableUsage(ctx, info, lineNum)
-        continue
-      }
-
-      if (i > 0 && tokens[i - 1]?.text === '[' && tokens[i + 1]?.text === ']') {
-        const info = ctx.varMap.get(lower)
-        if (info) {
-          recordVariableUsage(ctx, info, lineNum)
-        } else if (!isSystemVariable(lower)) {
-          pushDiagnostic(ctx, {
-            line: lineNum,
-            column: tok.column,
-            endColumn: tok.column + tok.text.length,
-            message: `未定義の変数 '${tok.text}' が使用されています`,
-            severity: 'warning',
-          })
-        }
-        continue
-      }
-
-      if (tokens[i + 1]?.text === '[') {
-        const indexToken = tokens[i + 2]
-        const info = ctx.varMap.get(lower)
-        if (info) {
-          recordVariableUsage(ctx, info, lineNum)
-        } else if (!isSystemVariable(lower)) {
-          pushDiagnostic(ctx, {
-            line: lineNum,
-            column: tok.column,
-            endColumn: tok.column + tok.text.length,
-            message: `未定義の変数 '${tok.text}' が使用されています`,
-            severity: 'warning',
-          })
-        }
-        checkArrayAccess(ctx, lineNum, tok.text, indexToken, info, tok.column, tok.text.length)
-        continue
-      }
-
-      if (assignVarKey && lower === assignVarKey && !arrayAssignName) continue
-
+    if (i > 0 && tokens[i - 1]?.text === '[' && tokens[i + 1]?.text === ']') {
       const info = ctx.varMap.get(lower)
       if (info) {
         recordVariableUsage(ctx, info, lineNum)
@@ -1399,10 +1387,42 @@ function analyzeLines(lines: string[], ctx: AnalysisContext, loopOpts: LineLoopO
           severity: 'warning',
         })
       }
+      continue
+    }
+
+    if (tokens[i + 1]?.text === '[') {
+      const indexToken = tokens[i + 2]
+      const info = ctx.varMap.get(lower)
+      if (info) {
+        recordVariableUsage(ctx, info, lineNum)
+      } else if (!isSystemVariable(lower)) {
+        pushDiagnostic(ctx, {
+          line: lineNum,
+          column: tok.column,
+          endColumn: tok.column + tok.text.length,
+          message: `未定義の変数 '${tok.text}' が使用されています`,
+          severity: 'warning',
+        })
+      }
+      checkArrayAccess(ctx, lineNum, tok.text, indexToken, info, tok.column, tok.text.length)
+      continue
+    }
+
+    if (assignVarKey && lower === assignVarKey && !arrayAssignName) continue
+
+    const info = ctx.varMap.get(lower)
+    if (info) {
+      recordVariableUsage(ctx, info, lineNum)
+    } else if (!isSystemVariable(lower)) {
+      pushDiagnostic(ctx, {
+        line: lineNum,
+        column: tok.column,
+        endColumn: tok.column + tok.text.length,
+        message: `未定義の変数 '${tok.text}' が使用されています`,
+        severity: 'warning',
+      })
     }
   }
-
-  return { exit: false }
 }
 
 export function analyzeTTL(source: string, options?: AnalyzeOptions): AnalysisResult {

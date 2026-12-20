@@ -2054,7 +2054,29 @@ function processSingleLineIfTail(
   if (tailCmd === 'exit') {
     return { nextIdx: lineIdx, ...exitStopEffect(opts.inInclude) }
   }
+  if (tailCmd === 'return') return processReturn(lineIdx, opts)
+  // 代入（`if result A=0`）と、変数に値を入れるコマンド（`if 1 int2str s 5`）
+  const tail = tokens.slice(tailStart)
+  const bound = bindArrayElementArgs(env, tail, 0)
+  try {
+    processLineTokens(env, bound.tokens, opts.knownLabels, opts.unresolvedIdSeq)
+  } finally {
+    bound.restore()
+  }
+  applyVariableAssumptionsForLine(env, lineNum, opts)
   return { nextIdx: lineIdx }
+}
+
+function processReturn(lineIdx: number, opts: EvalOptions): StmtResult {
+  const frame = opts.callStack.pop()
+  if (frame) {
+    return { nextIdx: lineIdx, jumpTo: frame.returnIdx + 1 }
+  }
+  if (opts.inInclude && !opts.inBlock) {
+    return { nextIdx: lineIdx, stopInclude: true }
+  }
+  if (opts.inBlock) return { nextIdx: lineIdx, stopBlock: true }
+  return { nextIdx: lineIdx, stopAll: true }
 }
 
 function processStatement(
@@ -2173,17 +2195,7 @@ function processStatement(
     return processGotoCall(env, lines, lineIdx, tokens, offset, opts)
   }
 
-  if (cmd === 'return') {
-    const frame = opts.callStack.pop()
-    if (frame) {
-      return { nextIdx: lineIdx, jumpTo: frame.returnIdx + 1 }
-    }
-    if (opts.inInclude && !opts.inBlock) {
-      return { nextIdx: lineIdx, stopInclude: true }
-    }
-    if (opts.inBlock) return { nextIdx: lineIdx, stopBlock: true }
-    return { nextIdx: lineIdx, stopAll: true }
-  }
+  if (cmd === 'return') return processReturn(lineIdx, opts)
 
   if (isSendRecordCommand(cmd)) {
     recordSend(opts, lineNum, cmd, tokens, offset, env)

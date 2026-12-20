@@ -1130,17 +1130,43 @@ export class DryRunSession {
       if (tailCmd === 'end') {
         return { nextIdx: lineIdx, stopAll: true }
       }
+      if (tailCmd === 'return') {
+        return this.processReturn(lineIdx, lineNum, execOpts)
+      }
       if (isSendRecordCommand(tailCmd)) {
         this.pushSendEvent(lineNum, execOpts, tailCmd, tokens, tailStart)
-      } else if (
-        WAIT_COMMANDS.has(tailCmd) ||
-        tailCmd === 'recvln' ||
-        tailCmd === 'waitrecv'
-      ) {
+      } else {
+        // 待ち受け、代入（`if result A=0`）、変数に値を入れるコマンド（`if 1 int2str s 5`）
         await this.processLineEffects(env, lineNum, tokens, tailStart, tailCmd, execOpts)
       }
     }
     return { nextIdx: lineIdx }
+  }
+
+  private processReturn(lineIdx: number, lineNum: number, execOpts: ExecOptions): StmtResult {
+    const frame = execOpts.callStack.pop()
+    if (frame) {
+      this.pushEvent({
+        kind: 'flow',
+        line: lineNum,
+        location: formatLocation(lineNum, execOpts.locationPrefix),
+        command: 'return',
+        message: `return → L${frame.returnIdx + 2}`,
+      })
+      return { nextIdx: lineIdx, jumpTo: frame.returnIdx + 1 }
+    }
+    if (execOpts.inInclude && !execOpts.inBlock) {
+      return { nextIdx: lineIdx, stopInclude: true }
+    }
+    if (execOpts.inBlock) return { nextIdx: lineIdx, stopBlock: true }
+    this.pushEvent({
+      kind: 'error',
+      line: lineNum,
+      location: formatLocation(lineNum, execOpts.locationPrefix),
+      command: 'return',
+      message: 'return: 対応する call がありません',
+    })
+    return { nextIdx: lineIdx, stopAll: true }
   }
 
   async run(): Promise<DryRunState> {
@@ -2074,31 +2100,7 @@ export class DryRunSession {
       return this.processGotoCall(env, lines, lineIdx, tokens, offset, execOpts)
     }
 
-    if (cmd === 'return') {
-      const frame = execOpts.callStack.pop()
-      if (frame) {
-        this.pushEvent({
-          kind: 'flow',
-          line: lineNum,
-          location: formatLocation(lineNum, execOpts.locationPrefix),
-          command: 'return',
-          message: `return → L${frame.returnIdx + 2}`,
-        })
-        return { nextIdx: lineIdx, jumpTo: frame.returnIdx + 1 }
-      }
-      if (execOpts.inInclude && !execOpts.inBlock) {
-        return { nextIdx: lineIdx, stopInclude: true }
-      }
-      if (execOpts.inBlock) return { nextIdx: lineIdx, stopBlock: true }
-      this.pushEvent({
-        kind: 'error',
-        line: lineNum,
-        location: formatLocation(lineNum, execOpts.locationPrefix),
-        command: 'return',
-        message: 'return: 対応する call がありません',
-      })
-      return { nextIdx: lineIdx, stopAll: true }
-    }
+    if (cmd === 'return') return this.processReturn(lineIdx, lineNum, execOpts)
 
     if (isSendRecordCommand(cmd)) {
       this.pushSendEvent(lineNum, execOpts, cmd, tokens, offset)
