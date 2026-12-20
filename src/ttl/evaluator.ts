@@ -1388,6 +1388,16 @@ function applyWaitReceiveEffects(
     )
     return true
   }
+  if (cmd === 'waitn') {
+    // 公式マニュアルの waitn: 受け取った文字を inputstr に入れる
+    setResult(env, cmd, 1, 'literal')
+    setScalar(
+      env,
+      'inputstr',
+      withUnresolvedSourceIds({ kind: 'str', value: '〈受信データ〉', origin: 'match-received' }, seq),
+    )
+    return true
+  }
   if (!WAIT_RECEIVE_COMMANDS.has(cmd)) return false
 
   const patterns = collectWaitPatternDetails(tokens, offset + 1, env)
@@ -1411,6 +1421,22 @@ function applyWaitReceiveEffects(
       ? withUnresolvedSourceIds({ kind: 'str', value: matchstrValue, origin }, seq)
       : { kind: 'str' as const, value: matchstrValue, origin }
   setScalar(env, 'matchstr', matchstr)
+  if (cmd === 'waitregex') {
+    // 正規表現に一致した文字列とグループは実行時に決まる（書いた正規表現そのものではない）
+    const sourceIds = [mintUnresolvedSourceId(seq)]
+    const regexMatch = (): RuntimeScalar =>
+      withUnresolvedSourceIds({ kind: 'str', value: '', origin: 'match-received', hint: REGEX_MATCH_HINT }, seq, sourceIds)
+    setScalar(env, 'matchstr', regexMatch())
+    for (let i = 1; i <= 9; i++) setScalar(env, `groupmatchstr${i}`, regexMatch())
+  }
+  if (cmd === 'waitln' || cmd === 'waitregex') {
+    // 公式マニュアルの waitln ／ waitregex: 受け取った行を inputstr に入れる
+    setScalar(
+      env,
+      'inputstr',
+      withUnresolvedSourceIds({ kind: 'str', value: '〈受信行〉', origin: 'match-received' }, seq),
+    )
+  }
   setResult(env, cmd, 1, 'literal')
   return true
 }

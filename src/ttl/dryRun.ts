@@ -8,7 +8,7 @@ import {
   resolveStaticLiteralPart,
   tokenGapBefore,
 } from './argOperands'
-import { commandOutputHint, getCommandOutputEffect } from './commandOutputs'
+import { commandOutputHint, getCommandOutputEffect, REGEX_MATCH_HINT } from './commandOutputs'
 import {
   extractIncludeArgText,
   includeDynamicBindingKey,
@@ -1330,6 +1330,22 @@ export class DryRunSession {
       return
     }
 
+    if (cmd === 'waitn') {
+      // 公式マニュアルの waitn: 受け取った文字を inputstr に入れる
+      const count = evalIntExpr(tokens, offset + 1, env)
+      this.pushEvent({
+        kind: 'receive-wait',
+        line: lineNum,
+        location: formatLocation(lineNum, execOpts.locationPrefix),
+        command: cmd,
+        message: `waitn: ${count !== undefined ? count : '?'} バイトを受け取るまで待つ`,
+        detail: 'ドライラン: result=1（受け取った想定）',
+      })
+      setResult(env, cmd, 1, 'literal')
+      setScalar(env, 'inputstr', { kind: 'str', value: '〈受信データ〉', origin: 'match-received' })
+      return
+    }
+
     if (cmd === 'waitrecv') {
       const parsed = parseWaitPatternAt(tokens, offset + 1, env)
       const sub = parsed?.pattern ?? ''
@@ -1375,6 +1391,17 @@ export class DryRunSession {
       const matchOrigin =
         patterns.length > 0 && patterns.every((p) => p.determinate) ? 'literal' : 'match-received'
       setScalar(env, 'matchstr', { kind: 'str', value: matchstrValue, origin: matchOrigin })
+      if (cmd === 'waitregex') {
+        // 正規表現に一致した文字列とグループは実行時に決まる（書いた正規表現そのものではない）
+        setScalar(env, 'matchstr', { kind: 'str', value: '', origin: 'match-received', hint: REGEX_MATCH_HINT })
+        for (let i = 1; i <= 9; i++) {
+          setScalar(env, `groupmatchstr${i}`, { kind: 'str', value: '', origin: 'match-received', hint: REGEX_MATCH_HINT })
+        }
+      }
+      if (cmd === 'waitln' || cmd === 'waitregex') {
+        // 公式マニュアルの waitln ／ waitregex: 受け取った行を inputstr に入れる
+        setScalar(env, 'inputstr', { kind: 'str', value: '〈受信行〉', origin: 'match-received' })
+      }
 
       setResult(env, cmd, 1, 'literal')
       return
