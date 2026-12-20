@@ -287,15 +287,6 @@ function leaveBlockScope(ctx: AnalysisContext): void {
   ctx.fallthroughDeadStack.pop()
 }
 
-function markFallthroughDead(ctx: AnalysisContext): void {
-  const depth = ctx.fallthroughDeadStack.length
-  if (depth > 0) {
-    ctx.fallthroughDeadStack[depth - 1] = true
-  } else {
-    ctx.topLevelFallthroughDead = true
-  }
-}
-
 /** goto ／ call の行き先のラベル: そこから先は、ジャンプで実行が続く */
 function markJumpTargetReachable(ctx: AnalysisContext): void {
   ctx.fileUnreachable = false
@@ -367,7 +358,10 @@ function markFallthroughEffect(ctx: AnalysisContext): void {
     if (depth > 0) ctx.fallthroughDeadStack[depth - 1] = true
     return
   }
-  markFallthroughDead(ctx)
+  // 必ず実行されるブロック（if 1 など）の中の goto ／ return は、ブロックを閉じた後ろの行にも届かない。
+  // 外側のブロックとファイルの最上位にも印を付け、行き先のラベルで解く
+  ctx.fallthroughDeadStack.fill(true)
+  ctx.topLevelFallthroughDead = true
 }
 
 function applyIfTerminatorTail(

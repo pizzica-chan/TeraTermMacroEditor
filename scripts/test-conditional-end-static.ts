@@ -30,6 +30,17 @@ interface StaticCase {
 
 const CASES: StaticCase[] = [
   {
+    name: 'if 1 内 goto / endif 以降はラベルまで到達不能',
+    source: `if 1 then\n goto out\nendif\nsendln 'dead'\n:out\nsendln 'ok'`,
+    mustBeUnreachable: [4],
+    mustBeReachable: [6],
+  },
+  {
+    name: '変数条件の if 内 goto / endif 以降は到達可能',
+    source: `yesnobox '' ''\nif result then\n goto out\nendif\nsendln 'live'\n:out\nsendln 'ok'`,
+    mustBeReachable: [5, 7],
+  },
+  {
     name: 'do while result 内 end / loop 以降は到達可能（do の条件は入る前に調べる）',
     source: `yesnobox '' ''\ndo while result\n end\nloop\nsendln 'after'`,
     mustBeReachable: [5],
