@@ -2170,6 +2170,12 @@ export class DryRunSession {
           if (changed !== undefined) v = changed
         }
       } else if (start !== undefined && end !== undefined) {
+        this.pushEvent({
+          kind: 'warning',
+          line: lineNum,
+          location: formatLocation(lineNum, execOpts.locationPrefix),
+          message: `for ループの回数（${forLoopIterationCount(start, end)} 回）が反復上限を超えるので、1 回分だけ実行します`,
+        })
         setScalar(env, loopVar, { kind: 'int', value: start })
         const loopControl = { breakRequested: false, continueRequested: false }
         const run = await this.processBlock(env, lines, lineIdx + 1, bodyEnd - 1, { ...execOpts, loopControl })
@@ -2178,6 +2184,12 @@ export class DryRunSession {
         if (action === 'stopInclude') return { nextIdx: bodyEnd, stopInclude: true }
         if (typeof action === 'object') return { nextIdx: bodyEnd, jumpTo: action.jumpTo }
       } else {
+        this.pushEvent({
+          kind: 'warning',
+          line: lineNum,
+          location: formatLocation(lineNum, execOpts.locationPrefix),
+          message: 'for ループの始めの値か終わりの値を決められないので、1 回分だけ実行します',
+        })
         const loopControl = { breakRequested: false, continueRequested: false }
         const run = await this.processBlock(env, lines, lineIdx + 1, bodyEnd - 1, { ...execOpts, loopControl })
         const action = this.finishLoopBody(run, loopControl)

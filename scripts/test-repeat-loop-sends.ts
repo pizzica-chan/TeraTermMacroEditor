@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { findSampleMacro } from '../src/app/sampleMacros.ts'
 import { evaluateTTL, type SendEntry } from '../src/ttl/evaluator.ts'
+import { createMockDialogAdapter, runDryRun } from '../src/ttl/dryRun.ts'
 
 function sends(source: string, branchAssumptions?: Map<number, boolean>): SendEntry[] {
   return evaluateTTL(source, branchAssumptions ? { branchAssumptions } : undefined).sendEntries
@@ -154,6 +155,12 @@ assert.deepEqual(
   assert.equal(many[0]!.repeatInfo?.count, 1000)
   // 展開する for には付けない
   assert.ok(sends(`for i 1 3\n  sendln 'x'\nnext\n`).every((entry) => !entry.repeatInfo))
+}
+
+// ドライランも、展開しない for を 1 回分だけ実行したことを警告で知らせる（以前は何も出さなかった）
+for (const source of [`for i 1 1000\n  sendln 'x'\nnext\n`, `getenv 'N' s\nstr2int n s\nfor i 1 n\n  sendln 'x'\nnext\n`]) {
+  const state = await runDryRun({ source, dialogAdapter: createMockDialogAdapter([]) })
+  assert.equal(state.events.filter((e) => e.kind === 'warning' && e.message.includes('1 回分だけ実行')).length, 1, source)
 }
 
 console.log('repeat-loop-sends: ok')
